@@ -2221,6 +2221,37 @@ int32_t VMS_CALL vms_set_log_callback(vms_context* ctx, vms_log_cb cb, void* use
     return VMS_OK;
 }
 
+/* 通用业务调用：复用内部 vms_biz_call（qc_biz_query + keeper 互斥 + token 失效重试），
+   只把"下游 JSON 原文"透给上层。新增 biz 子类型（如 dict）不必再改 ABI 结构，
+   因此无需抬 VMS_ABI_VERSION。 */
+int32_t VMS_CALL vms_biz_request(vms_context* ctx, const char* biz_type,
+                                 const char* param_json, char* out_json, size_t cap)
+{
+    int32_t rc = VMS_OK;
+    char   *json;
+    size_t  len;
+
+    if (!ctx || !biz_type || !biz_type[0] || !param_json || !out_json || cap == 0u)
+    {
+        set_error("vms_biz_request 入参非法", VMS_ERR_INVALID_ARG);
+        return VMS_ERR_INVALID_ARG;
+    }
+
+    json = vms_biz_call(ctx, biz_type, param_json, 0u, 0u, &rc);
+    if (!json) return rc;
+
+    len = strlen(json) + 1u;
+    if (len > cap)
+    {
+        free(json);
+        set_error("业务响应超出输出缓冲区", VMS_ERR_INTERNAL);
+        return VMS_ERR_INTERNAL;
+    }
+    memcpy(out_json, json, len);
+    free(json);
+    return VMS_OK;
+}
+
 const char* VMS_CALL vms_last_error(const vms_context* ctx) { (void)ctx; return g_last_error; }
 
 void VMS_CALL vms_free(void* p) { free(p); }

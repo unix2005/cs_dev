@@ -24,6 +24,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(DispatcherQueue? uiQueue)
     {
         _bundle = VehicleDataSourceFactory.Create(uiQueue);
+
+        // 字典通道：biz 通道复用 native 已建立的 netd/bizd 会话，只有 NativeVehicleDataSource
+        // 能提供；native 缺失（降级为 Mock）时自动退回直连 HTTP。两种通道实现同一接口。
+        var (dictService, dictName) = DictServiceFactory.Create(_bundle.Source as IBizTransport);
+        DictService = dictService;
+        DictTransportName = dictName;
         try
         {
             var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vms.Client");
@@ -62,6 +68,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RealtimeMonitorViewModel Monitor { get; }
 
     public IVehicleDataSource DataSource => _bundle.Source;
+
+    /// <summary>数据字典服务，供「系统管理 · 数据字典管理」页面使用。</summary>
+    public IDictService DictService { get; }
+
+    /// <summary>当前字典通道的中文名（状态栏/页头展示，便于确认到底走没走 biz）。</summary>
+    public string DictTransportName { get; }
 
     public NavItem? SelectedNav
     {
@@ -134,6 +146,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             new() { Title = "监控管理", Glyph = "\uE7F4", PageTag = "placeholder" },
             new() { Title = "违规报警", Glyph = "\uE7BA", PageTag = "placeholder" },
             new() { Title = "指令交互", Glyph = "\uE8C8", PageTag = "placeholder" },
+            new() { Title = "系统管理", Glyph = "\uE713", PageTag = "placeholder" },
         };
 
         items[1].Children.Add(new NavItem { Title = "关注车辆", Glyph = "\uE734", PageTag = "placeholder" });
@@ -146,6 +159,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         items[4].Children.Add(new NavItem { Title = "报警处理", Glyph = "\uE8D4", PageTag = "placeholder" });
         items[5].Children.Add(new NavItem { Title = "下发指令", Glyph = "\uE8C8", PageTag = "placeholder" });
         items[5].Children.Add(new NavItem { Title = "指令记录", Glyph = "\uE81C", PageTag = "placeholder" });
+        items[6].Children.Add(new NavItem { Title = "数据字典管理", Glyph = "\uE8B7", PageTag = "dict" });
 
         foreach (var item in items) NavItems.Add(item);
         SelectedNav = items[0];

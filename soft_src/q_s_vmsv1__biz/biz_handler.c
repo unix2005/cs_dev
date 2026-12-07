@@ -13,6 +13,7 @@
  *       见《win_vms_v1与后台交互调用方案.md》§4 与技术方案 §6.3。
  */
 #include "srv_biz.h"
+#include "biz_dict.h"
 
 /* 构造响应 JSON：{"ver":1,"id":..,"result":..,"message":..,"data":{..}}（调用方 free） */
 static char *build_rsp(const char *id, uint32_t result, const char *msg, cJSON *data)
@@ -285,6 +286,26 @@ static char *handle_biz_query(struct biz_ctx *g, const cJSON *root, const char *
     {
         QLOG_INFO(g->log, "biz_query vehicles (id=%s)", id ? id : "");
         return handle_vehicles(g, params, id);
+    }
+    if (strcmp(type, BIZ_TYPE_DICT) == 0)
+    {
+        char  *err = NULL;
+        cJSON *data;
+        char  *rsp;
+
+        QLOG_INFO(g->log, "biz_query dict -> nginx %s (id=%s)", g_bcfg.dict_gateway, id ? id : "");
+        data = biz_dict_call(params, &err);
+        if (!data)
+        {
+            rsp = build_rsp(id, Q_IPC_R_INTERNAL, err ? err : "dict gateway failed", NULL);
+            free(err);
+            return rsp;
+        }
+        /* data 是一个完整的 dict-service 信封 {"code":..,"data":..}；
+           原样放进 biz 响应的 data 域，让客户端复用同一套解包逻辑。 */
+        rsp = build_rsp(id, Q_IPC_R_OK, "ok", data);
+        free(err);
+        return rsp;
     }
 
     QLOG_WARN(g->log, "biz_query 暂不支持的 biz_type=%s (id=%s)", type, id ? id : "");

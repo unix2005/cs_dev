@@ -68,6 +68,11 @@ extern "C" {
 #define BIZ_TYPE_STATS      "stats"
 #define BIZ_TYPE_COMPANIES  "companies"
 #define BIZ_TYPE_VEHICLES   "vehicles"
+#define BIZ_TYPE_DICT       "dict"      /* 透传到 nginx /api/dict（数据字典管理） */
+
+/* dict 透传默认网关：nginx 本机 8080；可由 BIZ_DICT_GATEWAY / --dict-gateway 覆盖 */
+#define BIZ_DICT_GATEWAY_DEF  "http://127.0.0.1:8080"
+#define BIZ_DICT_TIMEOUT_DEF  5
 
 /* ===================== M3：桩数据规模（不连库的替身） =====================
  * 真实部署时 d_org_info / d_vehicleinfo 由 DB 提供；此处用确定性算法按行号生成，
@@ -104,6 +109,11 @@ typedef struct
     uint32_t  page_limit_max;
 
     int       require_token;   /* 1=校验 token 非全零（默认开；0=放行，便于裸协议调试） */
+
+    /* dict 透传：biz 服务 -> nginx 网关 -> dict-service */
+    char      dict_gateway[256];  /* 形如 http://127.0.0.1:8080，不带 /api/dict */
+    int       dict_timeout_sec;   /* 连接/读写超时 */
+
     char      log_file[256];   /* 空 = 仅控制台 */
     int       log_level;
     int       log_console;
@@ -161,6 +171,10 @@ typedef struct
 /* ===================== 业务处理（biz_handler.c） ===================== */
 /* 解析 bizd JSON 信封 -> 生成响应 JSON（调用方 free）；解析失败返回 NULL */
 char *biz_handle(struct biz_ctx *g, const char *req_json, size_t req_len);
+
+/* ===================== dict 透传（biz_dict.c） ===================== */
+/* 返回 dict-service 原始信封 cJSON；失败返回 NULL，原因写入 *err_msg（调用方 free） */
+cJSON *biz_dict_call(const cJSON *params, char **err_msg);
 
 /* ===================== 桩数据（biz_stub.c） =====================
  * 只生成 [offset, offset+limit) 这一段，total 始终回"过滤后的总行数"

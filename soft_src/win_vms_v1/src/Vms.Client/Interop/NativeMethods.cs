@@ -82,6 +82,13 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int vms_query_vehicles(IntPtr ctx, in NativeQuery query, IntPtr buffer, nuint cap, out nuint count);
 
+    // ---------------------- 通用 biz 调用（dict 走 biz 服务） ----------------------
+
+    [LibraryImport(LibraryName, EntryPoint = "vms_biz_request", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static unsafe partial int vms_biz_request(IntPtr ctx, string bizType, string paramJson,
+                                                     byte* outJson, nuint cap);
+
     // --------------------------- M4：会话治理（ABI v6） ---------------------------
     // 回调走函数指针（与 vms_subscribe 同一套路）：由 [UnmanagedCallersOnly] 静态方法
     // 取得指针，配 GCHandle 找回实例 —— 不持有托管委托，不会被 GC 回收导致崩溃。

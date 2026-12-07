@@ -540,6 +540,22 @@ VMS_API int32_t VMS_CALL vms_set_alarm_callback(vms_context* ctx, vms_alarm_cb c
 
 VMS_API int32_t VMS_CALL vms_set_log_callback(vms_context* ctx, vms_log_cb cb, void* user_data);
 
+/* -------------------------------- 通用业务调用 -------------------------------- */
+/*
+ * 把任意 JSON 参数以 BIZ_QUERY 发到 biz 服务，返回下游 JSON 原文。
+ *   biz_type   : 业务子类型（dict-service 走 "dict"）
+ *   param_json : 业务参数 JSON 文本（utf-8，无内嵌 NUL）
+ *   out_json   : 调用方提供的输出缓冲区；成功时写入 NUL 结尾的 JSON
+ *   cap        : 缓冲区字节数；建议 VMS_BIZ_RESP_CAP(60256)
+ * 返回 0 成功；>0 服务端结果码；<0 本地错误。out_json 不分配堆内存，无需 vms_free。
+ * 注意：必须在已登录会话上调用（内部走 qc_biz_query + keeper 互斥 + token 失效重试）。
+ */
+VMS_API int32_t VMS_CALL vms_biz_request(vms_context* ctx, const char* biz_type,
+                                         const char* param_json, char* out_json,
+                                         size_t cap);
+
+#define VMS_BIZ_RESP_CAP  (60000u + 256u)
+
 /* -------------------------------- 错误详情 -------------------------------- */
 /* 返回线程本地 last error 文本；生命周期与线程绑定，调用方不要 free。 */
 VMS_API const char* VMS_CALL vms_last_error(const vms_context* ctx);

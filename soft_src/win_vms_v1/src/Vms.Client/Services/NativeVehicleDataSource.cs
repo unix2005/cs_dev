@@ -11,7 +11,7 @@ namespace Vms.Client.Services;
 /// 但只要它在 UI 线程上执行，就会和 XAML 的渲染/输入共用同一条消息泵，
 /// 表现为"界面一顿一顿"。这是桌面端最容易忽略、也最容易修的一类卡顿。
 /// </summary>
-internal sealed class NativeVehicleDataSource : IVehicleDataSource
+internal sealed class NativeVehicleDataSource : IVehicleDataSource, IBizTransport
 {
     private readonly VmsCoreClient _client;
     private readonly string _version;
@@ -57,6 +57,13 @@ internal sealed class NativeVehicleDataSource : IVehicleDataSource
             var rows = _client.QueryVehicles(query, out var total);
             return ((IReadOnlyList<VehicleRow>)rows, total);
         }, ct);
+
+    /// <summary>
+    /// biz 通道：与 GetStatsAsync 同理，native 是阻塞的 lockstep 请求/响应，
+    /// 放到线程池执行，UI 线程只 await。
+    /// </summary>
+    public Task<string> CallAsync(string bizType, string paramJson, CancellationToken ct = default)
+        => Task.Run(() => _client.BizRequest(bizType, paramJson), ct);
 
     public void StartRealtime() => _client.Subscribe();
     public void StopRealtime() => _client.Unsubscribe();

@@ -547,6 +547,28 @@ internal sealed unsafe class VmsCoreClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// 通用 biz 调用：把 paramJson 经 netd → bizd → biz 服务发到 nginx 网关，返回业务 JSON 原文。
+    /// 这是阻塞调用（native 内部 lockstep 请求/响应），调用方必须放线程池（见 NativeVehicleDataSource）。
+    /// </summary>
+    public string BizRequest(string bizType, string paramJson)
+    {
+        const int cap = 60_000 + 256 + 1;   // 对齐 vms_api.h 的 VMS_BIZ_RESP_CAP，多 1 字节给 NUL
+        var buffer = new byte[cap];
+        fixed (byte* p = buffer)
+        {
+            var rc = NativeMethods.vms_biz_request(_ctx, bizType, paramJson, p, (nuint)cap);
+            if (rc != 0)
+            {
+                var detail = rc > 0
+                    ? $"服务端结果码 {rc}"
+                    : NativeMethods.DescribeError(_ctx, rc);
+                throw new InvalidOperationException($"biz 调用「{bizType}」失败：{detail}");
+            }
+            return Utf8.Read(p, cap);
+        }
+    }
+
     private static VehicleRow ToRow(NativeVehicle* v) => new()
     {
         Id = v->Id,

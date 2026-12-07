@@ -172,6 +172,13 @@ public sealed partial class MainWindow : Window
                 ContentFrame.Content = _monitorPage;
             }
         }
+        else if (e.Item.PageTag == "dict")
+        {
+            // 数据字典管理：走 dict-service REST 接口，与 native 数据源无关。
+            // 每次进入重新 new 一个页面并触发 Loaded → 重新拉取类型列表和第一页，
+            // 保证离开期间别的客户端改过字典也能立刻看到。
+            ContentFrame.Navigate(typeof(DictManagementPage));
+        }
         else
         {
             ContentFrame.Navigate(typeof(PlaceholderPage), e.Item.Title);

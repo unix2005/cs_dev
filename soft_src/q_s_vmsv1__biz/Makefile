@@ -11,7 +11,7 @@
 
 BUILD   = bin
 TARGET  = q_service_biz
-OBJS    = main.o biz_util.o biz_handler.o biz_stub.o biz_srv.o
+OBJS    = main.o biz_util.o biz_handler.o biz_stub.o biz_srv.o biz_dict.o
 
 # —— 分层依赖：本项目库静态链接(.a)，运行期不依赖 libq*.so ——
 QLIBS  = $(call ld_group, \
