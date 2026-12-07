@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="320" viewBox="0 0 840 320" font-family="Microsoft YaHei, SimSun, sans-serif">
+<text x="420" y="18" font-size="15" fill="#222222" text-anchor="middle" font-weight="bold">图3  私有二进制帧封装（SM4-GCM，44B 包头作 AAD）</text>
+<rect x="40" y="86" width="67.5909090909091" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="73.79545454545455" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">4B</text>
+<rect x="109.0909090909091" y="86" width="15.772727272727273" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="116.97727272727273" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">1B</text>
+<rect x="126.36363636363637" y="86" width="33.04545454545455" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="142.88636363636365" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">2B</text>
+<rect x="160.90909090909093" y="86" width="33.04545454545455" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="177.43181818181822" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">2B</text>
+<rect x="195.4545454545455" y="86" width="15.772727272727273" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="203.34090909090912" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">1B</text>
+<rect x="212.72727272727278" y="86" width="33.04545454545455" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="229.25000000000006" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">2B</text>
+<rect x="247.2727272727273" y="86" width="136.6818181818182" height="50" rx="3" fill="#ffd966" stroke="#2f5496" stroke-width="1.6"/>
+<text x="315.6136363636364" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">8B</text>
+<rect x="385.4545454545455" y="86" width="136.6818181818182" height="50" rx="3" fill="#ffd966" stroke="#2f5496" stroke-width="1.6"/>
+<text x="453.7954545454546" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">8B</text>
+<rect x="523.6363636363637" y="86" width="205.77272727272728" height="50" rx="3" fill="#ffd966" stroke="#2f5496" stroke-width="1.6"/>
+<text x="626.5227272727274" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">12B</text>
+<rect x="730.909090909091" y="86" width="67.5909090909091" height="50" rx="3" fill="#bdd7ee" stroke="#2f5496" stroke-width="1.6"/>
+<text x="764.7045454545455" y="111.0" font-size="10" fill="#10243e" text-anchor="start" font-weight="bold">4B</text>
+<text x="420" y="70" font-size="12" fill="#222222" text-anchor="middle" font-weight="bold">44B 定长包头（整体作为 GCM 的 AAD 认证）</text>
+<text x="420" y="160" font-size="10.5" fill="#333" text-anchor="start" font-weight="normal">magic(4)  ver(1)  cmd(2)  key_id(2)  flags(1)  hdr_len(2)</text>
+<text x="420" y="180" font-size="10.5" fill="#333" text-anchor="start" font-weight="normal">seq(8)  timestamp(8)  nonce(12)  body_len(4)   = 44B</text>
+<rect x="40" y="175" width="600" height="46" rx="6" fill="#e2efda" stroke="#548235" stroke-width="1.6"/>
+<text x="340.0" y="201.8" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">SM4-GCM 密文（body_len 字节，业务 TLV 明文经加密）</text>
+<rect x="650" y="175" width="150" height="46" rx="6" fill="#f8cbad" stroke="#c55a11" stroke-width="1.6"/>
+<text x="725.0" y="201.8" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">16B GCM tag</text>
+<text x="40" y="244" font-size="12" fill="#222222" text-anchor="start" font-weight="bold">IV 派生：IV = nonce_base  XOR  (seq 零扩展至 12B，低 8B 承载 seq 大端)</text>
+<text x="40" y="270" font-size="11" fill="#555" text-anchor="start" font-weight="normal">禁止随机 IV（GCM nonce 重用属灾难性失效）；seq 单调递增保证 IV 唯一</text>
+<text x="40" y="296" font-size="11" fill="#555" text-anchor="start" font-weight="normal">防重放：前向滑动窗口 [last+1, last+64] + 时间戳粗筛 ±300s</text>
+</svg>

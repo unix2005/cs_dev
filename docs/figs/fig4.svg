@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="380" viewBox="0 0 840 380" font-family="Microsoft YaHei, SimSun, sans-serif">
+<text x="420" y="18" font-size="15" fill="#222222" text-anchor="middle" font-weight="bold">图4  会话治理状态机（qc_keeper，一会话一 gate）</text>
+<rect x="60" y="90" width="160" height="60" rx="6" fill="#dbeaff" stroke="#2f5496" stroke-width="1.6"/>
+<text x="140.0" y="124.5" font-size="13" fill="#10243e" text-anchor="middle" font-weight="bold">IDLE</text>
+<rect x="300" y="90" width="160" height="60" rx="6" fill="#e2efda" stroke="#548235" stroke-width="1.6"/>
+<text x="380.0" y="124.5" font-size="13" fill="#10243e" text-anchor="middle" font-weight="bold">ONLINE</text>
+<rect x="540" y="90" width="160" height="60" rx="6" fill="#fff2cc" stroke="#bf8f00" stroke-width="1.6"/>
+<text x="620.0" y="124.5" font-size="13" fill="#10243e" text-anchor="middle" font-weight="bold">REAUTHING</text>
+<rect x="300" y="240" width="160" height="60" rx="6" fill="#fce4d6" stroke="#c55a11" stroke-width="1.6"/>
+<text x="380.0" y="274.6" font-size="13" fill="#10243e" text-anchor="middle" font-weight="bold">RECONNECTING</text>
+<rect x="540" y="240" width="160" height="60" rx="6" fill="#f4b0a0" stroke="#843c0c" stroke-width="1.6"/>
+<text x="620.0" y="274.6" font-size="13" fill="#10243e" text-anchor="middle" font-weight="bold">OFFLINE</text>
+<line x1="228.0" y1="120.0" x2="292.0" y2="120.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="292.0,120.0 285.1,124.0 285.1,116.0" fill="#333"/>
+<text x="260.0" y="116.0" font-size="11" fill="#333" text-anchor="middle">握手/登录成功</text>
+<line x1="468.0" y1="120.0" x2="532.0" y2="120.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="532.0,120.0 525.1,124.0 525.1,116.0" fill="#333"/>
+<text x="500.0" y="116.0" font-size="10" fill="#333" text-anchor="middle">Token 失效</text>
+<line x1="620.0" y1="158.0" x2="620.0" y2="232.0" stroke="#843c0c" stroke-width="1.6"/>
+<polygon points="620.0,232.0 616.0,225.1 624.0,225.1" fill="#843c0c"/>
+<text x="620.0" y="191.0" font-size="9" fill="#843c0c" text-anchor="middle">重登失败超阈值</text>
+<line x1="532.0" y1="210.0" x2="468.0" y2="210.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="468.0,210.0 474.9,206.0 474.9,214.0" fill="#333"/>
+<text x="500.0" y="206.0" font-size="10" fill="#333" text-anchor="middle">重登成功</text>
+<line x1="452.0" y1="270.0" x2="388.0" y2="270.0" stroke="#c55a11" stroke-width="1.6"/>
+<polygon points="388.0,270.0 394.9,266.0 394.9,274.0" fill="#c55a11"/>
+<text x="420.0" y="266.0" font-size="9" fill="#c55a11" text-anchor="middle">close→敲门→connect→hello→重登</text>
+<line x1="372.5" y1="267.2" x2="307.5" y2="242.8" stroke="#c55a11" stroke-width="1.6"/>
+<polygon points="307.5,242.8 315.4,241.5 312.6,249.0" fill="#c55a11"/>
+<line x1="372.0" y1="150.0" x2="308.0" y2="150.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="308.0,150.0 314.9,146.0 314.9,154.0" fill="#333"/>
+<text x="340.0" y="146.0" font-size="9" fill="#333" text-anchor="middle">心跳异常/网络抖动</text>
+<line x1="225.3" y1="156.0" x2="294.7" y2="234.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="294.7,234.0 287.1,231.5 293.1,226.2" fill="#333"/>
+<text x="260.0" y="191.0" font-size="10" fill="#333" text-anchor="middle">主动下线</text>
+<rect x="60" y="320" width="720" height="50" rx="8" fill="#fbfcfe" stroke="#7f7f7f" stroke-width="1.4" stroke-dasharray="7 5"/>
+<text x="70" y="336" font-size="12" fill="#7f7f7f" font-weight="bold">重连退避</text>
+<text x="420" y="348" font-size="12" fill="#333" text-anchor="middle" font-weight="normal">退避 d = min(base·2^(n-1), 30s)，并叠加 ±20% 抖动（防重连风暴）；心跳回 3 不退避</text>
+</svg>

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="360" viewBox="0 0 840 360" font-family="Microsoft YaHei, SimSun, sans-serif">
+<text x="420" y="18" font-size="15" fill="#222222" text-anchor="middle" font-weight="bold">图5  实时推送增量订阅（M5：第二条独立长连接）</text>
+<rect x="60" y="70" width="180" height="60" rx="6" fill="#dbeaff" stroke="#2f5496" stroke-width="1.6"/>
+<text x="150.0" y="97.0" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">组织/车辆树</text>
+<text x="150.0" y="110.7" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">(UI 勾选)</text>
+<rect x="300" y="70" width="200" height="60" rx="6" fill="#fff2cc" stroke="#bf8f00" stroke-width="1.6"/>
+<text x="400.0" y="97.0" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">qc_push 本地集合</text>
+<text x="400.0" y="110.7" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">(唯一真相)</text>
+<rect x="560" y="70" width="220" height="60" rx="6" fill="#e2efda" stroke="#548235" stroke-width="1.6"/>
+<text x="670.0" y="97.0" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">netd_B → pushd</text>
+<text x="670.0" y="110.7" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">SUB_DELTA ADD/REMOVE</text>
+<line x1="248.0" y1="100.0" x2="292.0" y2="100.0" stroke="#548235" stroke-width="1.6"/>
+<polygon points="292.0,100.0 285.1,104.0 285.1,96.0" fill="#548235"/>
+<text x="270.0" y="96.0" font-size="10" fill="#548235" text-anchor="middle">勾选=ADD</text>
+<line x1="508.0" y1="100.0" x2="552.0" y2="100.0" stroke="#548235" stroke-width="1.6"/>
+<polygon points="552.0,100.0 545.1,104.0 545.1,96.0" fill="#548235"/>
+<text x="530.0" y="96.0" font-size="10" fill="#548235" text-anchor="middle">变动 delta</text>
+<rect x="300" y="170" width="200" height="50" rx="6" fill="#fce4d6" stroke="#c55a11" stroke-width="1.6"/>
+<text x="400.0" y="192.2" font-size="10" fill="#10243e" text-anchor="middle" font-weight="normal">大集合自动分片</text>
+<text x="400.0" y="204.8" font-size="10" fill="#10243e" text-anchor="middle" font-weight="normal">≤500 ID/帧</text>
+<line x1="400.0" y1="138.0" x2="400.0" y2="162.0" stroke="#bf8f00" stroke-width="1.6"/>
+<polygon points="400.0,162.0 396.0,155.1 404.0,155.1" fill="#bf8f00"/>
+<rect x="60" y="250" width="230" height="60" rx="6" fill="#dbeaff" stroke="#2f5496" stroke-width="1.6"/>
+<text x="175.0" y="277.0" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">连接恢复</text>
+<text x="175.0" y="290.7" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">全量重放(replay_subs)</text>
+<line x1="298.0" y1="280.0" x2="372.0" y2="280.0" stroke="#333" stroke-width="1.6"/>
+<polygon points="372.0,280.0 365.1,284.0 365.1,276.0" fill="#333"/>
+<text x="335.0" y="276.0" font-size="9" fill="#333" text-anchor="middle">UI 无需感知状态</text>
+<line x1="397.0" y1="207.4" x2="383.0" y2="242.6" stroke="#c55a11" stroke-width="1.6"/>
+<polygon points="383.0,242.6 381.8,234.7 389.3,237.6" fill="#c55a11"/>
+<rect x="560" y="240" width="220" height="35" rx="6" fill="#e2efda" stroke="#548235" stroke-width="1.6"/>
+<text x="670.0" y="261.4" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">on_traj 回调（轨迹）</text>
+<rect x="560" y="285" width="220" height="35" rx="6" fill="#e2efda" stroke="#548235" stroke-width="1.6"/>
+<text x="670.0" y="306.4" font-size="11" fill="#10243e" text-anchor="middle" font-weight="normal">on_alarm 回调（报警）</text>
+<line x1="562.2" y1="107.7" x2="597.8" y2="232.3" stroke="#548235" stroke-width="1.6"/>
+<polygon points="597.8,232.3 592.1,226.7 599.7,224.5" fill="#548235"/>
+<text x="580.0" y="166.0" font-size="10" fill="#548235" text-anchor="middle">有数即推</text>
+<text x="420" y="335" font-size="10" fill="#555" text-anchor="middle" font-weight="normal">推送失败自动退化为 mock 本地回放，不阻塞 UI；C# 经 [UnmanagedCallersOnly]+GCHandle 编组回 UI 线程</text>
+</svg>
