@@ -7,7 +7,7 @@
  *      因此同一 (offset,limit) 多次查询结果完全一致 —— 分页翻页不会重复/丢行，
  *      联调时也能用"第 3 行是不是京Axxxxx"来断言链路正确性。
  *   2. **只生成一页**：total 恒返回"过滤后的总行数"，items 只填 [offset, offset+limit)，
- *      这样 3 万行的表也不会把单包撑爆（上限 256KB，见 include_ipc_proto.h）。
+ *      这样 3 万行的表也不会把单包撑爆（上限 4MiB，见 include_ipc_proto.h）。
  *   3. **字段命名 = 库表列名的 camelCase**：snake_case 去下划线、下划线后首字母大写
  *      （vehicle_id -> vehicleId，wgs84_lon -> wgs84Lon，note -> note）。
  *      可空列无值一律输出 JSON null（不是空串），与 Oracle NULL 语义一致。

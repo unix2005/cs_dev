@@ -404,7 +404,7 @@ typedef struct {
 ### 5.2 TLV 业务体（收敛 Fuzz 面）
 
 ```c
-typedef struct { uint16_t tag; uint16_t len; uint8_t val[]; } tlv_t;
+typedef struct { uint16_t tag; uint32_t len; uint8_t val[]; } tlv_t;
 ```
 
 - **全局只有一份 TLV 编解码实现**，业务代码禁止手写偏移解析
@@ -456,7 +456,7 @@ NEW ──recv HELLO──> HELLO_DONE ──recv KEY_EXCHANGE──> KEY_DONE
 
 **① netd ↔ bizd（Unix Socket，q_ipc）**
 
-分帧：`[4 字节大端长度][负载]`，负载为 TLV 序列（`tag(2,网络序)+len(2,网络序)+val`）。
+分帧：`[4 字节大端长度][负载]`，负载为 TLV 序列（`tag(2,网络序)+len(4,网络序,uint32)+val`，单条 TLV 值上限 4MiB，`Q_CODEC_VERSION=2`）。
 外层 TLV tag 统一定义在 `include/include_ipc_proto.h`，**两端共用同一份定义**，严禁在 `srv_netd.h` / `srv_bizd.h` 各自重复定义。
 
 | tag | 含义 | val 编码 |
@@ -492,7 +492,7 @@ NEW ──recv HELLO──> HELLO_DONE ──recv KEY_EXCHANGE──> KEY_DONE
 { "ver": 1, "id": "17", "result": 0, "message": "ok", "data": { } }
 ```
 
-约定：整数整网络上传输统一大端；JSON 数值字段保持十进制；二进制字段（token/user_id/device_id/channel_id）用小写 hex 字符串；单包上限 256KB；结果码 `0` OK / `1` 下游不可用 / `2` 请求非法 / `3` Token 无效过期绑定不匹配 / `4` 权限不足 / `5` 内部错误。
+约定：整数整网络上传输统一大端；JSON 数值字段保持十进制；二进制字段（token/user_id/device_id/channel_id）用小写 hex 字符串；单包上限 4MiB+64KiB（`Q_IPC_MAXMSG`）；结果码 `0` OK / `1` 下游不可用 / `2` 请求非法 / `3` Token 无效过期绑定不匹配 / `4` 权限不足 / `5` 内部错误。
 
 **③ 路由表（cmd → 下游端点）**：`HELLO→hello`、`LOGIN/HEARTBEAT/LOGOUT/SALT_QUERY→auth`、`BIZ_QUERY/BIZ_UPDATE→bizd`、`VIDEO_OPEN→video`，端点地址在 `bizd_conf.xml` 的 `ep_*` 配置。
 

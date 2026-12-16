@@ -197,9 +197,10 @@ static void login_bind_ids(netd_conn_t *c, const uint8_t *body, size_t blen)
     q_mem_zero(&c->token, sizeof(c->token));
     memcpy(c->token.channel_id, c->channel_id, Q_CHAN_CHANID_LEN);
 
-    while (off < blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
-        uint16_t tag = 0u, vlen = 0u;
+        uint16_t tag = 0u;
+        uint32_t vlen = 0u;
         const uint8_t *val = NULL;
         size_t used = 0u;
 

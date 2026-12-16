@@ -47,7 +47,7 @@ extern "C" {
 #define LOGIN_NWORKERS_DEF    8
 #define LOGIN_POLL_MS_DEF     200
 #define LOGIN_IO_TIMEOUT_SEC  10
-#define LOGIN_MAXMSG          65536
+#define LOGIN_MAXMSG          Q_IPC_MAXMSG   /* 与 bizd 下游帧上限对齐（4MiB+余量） */
 #define LOGIN_LENPFX          4
 #define LOGIN_TOKEN_LEN       32      /* token 明文字节数；hex 后 64 字符 */
 #define LOGIN_USER_DEF        "qiaoshui"

@@ -14,9 +14,10 @@ static int parse_req(const uint8_t *buf, size_t len, bizd_conn_t *c)
     size_t off = 0u;
     int    got_cmd = 0;
 
-    while (off < len)
+    while (off + Q_CODEC_TLV_HDR_LEN <= len)
     {
-        uint16_t       tag = 0u, vlen = 0u;
+        uint16_t       tag = 0u;
+        uint32_t       vlen = 0u;
         const uint8_t *val = NULL;
         size_t         used = 0u;
 

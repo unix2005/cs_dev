@@ -11,7 +11,7 @@
 #include <string.h>
 
 int qc_push_tlv_put(uint8_t *out, size_t cap, size_t *off,
-                    uint16_t tag, const void *val, uint16_t vlen)
+                    uint16_t tag, const void *val, uint32_t vlen)
 {
     size_t n = 0;
     if (!out || !off || *off > cap)
@@ -70,7 +70,7 @@ int qc_push_build_delta(uint8_t *out, size_t cap, int op,
         if (len == 0u || len >= QC_PUSH_KEY_LEN)
             continue;                       /* 超长键跳过：绝不静默截断 */
         if (qc_push_tlv_put(out, cap, &off, Q_IPC_T_PUSH_VID, ids[i],
-                            (uint16_t)len) != 0)
+                            (uint32_t)len) != 0)
             return -1;                      /* 缓冲不足：宁可整帧失败 */
     }
     *blen = off;
@@ -78,9 +78,11 @@ int qc_push_build_delta(uint8_t *out, size_t cap, int op,
 }
 
 /* 定长文本拷贝：保证 NUL 结尾；过长截断（调用方已按 QC_PUSH_KEY_LEN 过滤，这里双保险） */
-static void copy_text(char *dst, size_t cap, const uint8_t *src, uint16_t len)
+static void copy_text(char *dst, size_t cap, const uint8_t *src, uint32_t len)
 {
-    size_t n = len;
+    size_t n = (len > (uint32_t)cap) ? cap : (size_t)len;
+    if (cap == 0u)
+        return;
     if (n >= cap)
         n = cap - 1u;
     memcpy(dst, src, n);
@@ -91,11 +93,11 @@ static void copy_text(char *dst, size_t cap, const uint8_t *src, uint16_t len)
 static uint32_t get_u32(const uint8_t *body, size_t blen, uint16_t tag, uint32_t def)
 {
     size_t off = 0;
-    while (off + 4u <= blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
         uint16_t t;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(body + off, blen - off, &t, &v, &vlen, &used) != 0)
             break;
@@ -112,11 +114,11 @@ static void get_text(const uint8_t *body, size_t blen, uint16_t tag,
                      char *dst, size_t cap, const char *def)
 {
     size_t off = 0;
-    while (off + 4u <= blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
         uint16_t t;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(body + off, blen - off, &t, &v, &vlen, &used) != 0)
             break;
@@ -128,7 +130,7 @@ static void get_text(const uint8_t *body, size_t blen, uint16_t tag,
         }
     }
     if (def)
-        copy_text(dst, cap, (const uint8_t *)def, (uint16_t)strlen(def));
+        copy_text(dst, cap, (const uint8_t *)def, (uint32_t)strlen(def));
     else if (cap)
         dst[0] = '\0';
 }
@@ -137,11 +139,11 @@ static void get_text(const uint8_t *body, size_t blen, uint16_t tag,
 static double get_f64(const uint8_t *body, size_t blen, uint16_t tag, double def)
 {
     size_t off = 0;
-    while (off + 4u <= blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
         uint16_t t;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(body + off, blen - off, &t, &v, &vlen, &used) != 0)
             break;

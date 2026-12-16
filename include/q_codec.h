@@ -17,8 +17,9 @@ extern "C" {
 
 #define Q_CODEC_MAGIC      0x43534433u   /* "CSD3" */
 #define Q_CODEC_HDR_MIN    44            /* 定长包头字节数（见 q_codec_pkt_hdr_t） */
-#define Q_CODEC_VERSION    1
+#define Q_CODEC_VERSION    2             /* v2：TLV len 扩为 uint32（4B 网络序） */
 #define Q_CODEC_BODY_MAX  (16u * 1024u * 1024u)
+#define Q_CODEC_TLV_HDR_LEN 6            /* tag(2) + len(4, 网络序) */
 
 /* 帧头（网络字节序存储）；与 AI_SKILL_RULE §3.2.6 AAD 字段一致：
    magic/version/cmd/key_id/flags/hdr_len/seq/timestamp/nonce/body_len */
@@ -42,13 +43,13 @@ int q_codec_pkt_hdr_pack(const q_codec_pkt_hdr_t *h, uint8_t *out, size_t outcap
 /* 反序列化（不做业务校验，仅长度/magic 粗筛由 field_validate 负责）；成功 0，失败 -1 */
 int q_codec_pkt_hdr_unpack(const uint8_t *buf, size_t buflen, q_codec_pkt_hdr_t *h);
 
-/* TLV 编码：布局 tag(2,网络序)+len(2,网络序)+val(vlen)；成功 0，空间不足 -1 */
+/* TLV 编码：布局 tag(2,网络序)+len(4,网络序,uint32)+val(vlen)；成功 0，空间不足 -1 */
 int q_codec_tlv_encode(uint8_t *out, size_t outcap, uint16_t tag,
-                       const uint8_t *val, uint16_t vlen, size_t *outlen);
+                       const uint8_t *val, uint32_t vlen, size_t *outlen);
 
 /* TLV 解码单条；consumed 返回本条占用字节；成功 0，参数/越界 -1 */
 int q_codec_tlv_decode(const uint8_t *buf, size_t buflen, uint16_t *tag,
-                       const uint8_t **val, uint16_t *vlen, size_t *consumed);
+                       const uint8_t **val, uint32_t *vlen, size_t *consumed);
 
 /* 字段合法性校验（magic/版本/长度/cmd/flags/body 上限）；合法 0，非法 -1 */
 int q_codec_field_validate(const q_codec_pkt_hdr_t *h);

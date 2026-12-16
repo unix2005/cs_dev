@@ -41,7 +41,7 @@
 #define QC_PUSH_KA_CNT   3
 
 /* 收帧缓冲上限：单条明文 <= netd 侧上限；轨迹/报警帧都是几十字节，给足余量 */
-#define QC_PUSH_PLAIN_MAX 60000u
+#define QC_PUSH_PLAIN_MAX Q_IPC_MAXMSG
 
 /* 判断本次 q_chan_receive 失败是否"只是没数据"（超时）而非连接故障 */
 static int is_recv_timeout(void)

@@ -290,14 +290,14 @@ data 域字段一律是**库表列名的 camelCase**（`vehicle_id` → `vehicle
 |---|---|
 | `soft_src/q_s_vmsv1__biz/biz_stub.c`（**新增**） | 桩数据生成：`d_org_info` 25 个组织 + `d_vehicleinfo` 34554 台车。**确定性**（行内容只由行号决定）→ 翻页不重不漏；只生成 `[offset, offset+limit)` 这一段，`total` 恒回过滤后的总行数 |
 | `soft_src/q_s_vmsv1__biz/biz_handler.c` | 新增 `handle_companies` / `handle_vehicles`：`biz_param`（JSON 文本）二次解析 → 组织子树/关键字/在线/报警/主键过滤 → 统一列表信封 `{total, offset, limit, items}` |
-| `soft_src/q_s_vmsv1__biz/srv_biz.h` + `main.c` | `biz_veh_filter_t`；`--vtotal/--vonline/--page-max`；单页上限 **100**（一条车辆 JSON 约 480B，再大就撞上 `Q_IPC_TLV_MAX=60000`，响应被 bizd 截断成非法 JSON） |
+| `soft_src/q_s_vmsv1__biz/srv_biz.h` + `main.c` | `biz_veh_filter_t`；`--vtotal/--vonline/--page-max`；默认单页上限 **100**（业务策略值；`Q_IPC_TLV_MAX` 已扩至 4MiB，不再因 60000B 被截断） |
 | `win_vms_v1/native/include/vms_api.h` | **ABI 升至 v4**：`vms_company` 追加 `org_id`、`vms_vehicle` 追加 `vehicle_id` + `org_id`。原因：`org_id` CHAR(36) / `vehicle_id` CHAR(32) 是**字符串主键**，uint32 装不下（真实系统可能是 UUID 或"车牌+颜色"） |
 | `win_vms_v1/native/src/vms_core.c` | 新增 `vms_fetch_companies()` / `vms_fetch_vehicles()`：JSON → 结构体搬运；`company_id`(uint32) → `org_id`(字符串) 的翻译查本机组织树缓存；`VMS_MAX_COMPANY` 64 → 512 |
 | C# 侧 | `NativeCompany.OrgId` / `NativeVehicle.VehicleId+OrgId`；`CompanyRecord.OrgId`、`VehicleRow.VehicleId/OrgId`；`ExpectedAbiVersion=4`；`dotnet build` 0 警告 0 错误 |
 | `shell/biz_probe.py`（**新增**） | 裸协议探针：绕过 netd/bizd 直连 9003，`--selftest` 校验 total 期望值与分页连续性 |
 | `shell/e2e_m3.sh`（**新增**） | 全链路脚本：起 4 个服务 → 跑 stats/companies/vehicles 全部用例 → 收尾 |
 | `shell/vmscore_smoke.py`（**新增**） | Windows 侧 ctypes 直连 `vms_core.dll`：校验 ABI v4 结构体尺寸 + 打印组织树与车辆行 |
-| `ut/qc_login_ut.c` | 新增 `--offset/--limit`；响应缓冲 8KB → 64KB（列表 JSON 可达几十 KB） |
+| `ut/qc_login_ut.c` | 新增 `--offset/--limit`；响应缓冲 8KB → 64KB → 4MiB（列表 JSON 可达 MB 级） |
 
 **实测结果**
 
@@ -657,7 +657,7 @@ M4 敲门路径（`KNOCK=1 bash shell/e2e_m4.sh`）：
   定位轮询（2~5s）为常态流量，UI 查询插队优先，心跳仅在空闲 > N 秒时发。
 - 理由：lockstep 下串行本就无并发收益；定位一次请求几十 ms 内返回，2s 轮询占用率 <5%，完全够用。
 - 好处：OTP 只消耗一次、不受 5/s 新建连接限流、无需服务端改协议。
-- 风险与兜底：单次大查询会推迟下一次轮询 → 限制单帧业务体（≤64KB）+ 分页，必要时查询分片。
+- 风险与兜底：单次大查询会推迟下一次轮询 → 限制单帧业务体（≤4MiB TLV）+ 分页，必要时查询分片。
 
 ### 二期（真多连接）：先补"会话票据"，再谈多连接
 - 新增指令（建议 `0x0005 SESSION_RESUME`）：控制连接登录后签发**短期一次性 ticket**

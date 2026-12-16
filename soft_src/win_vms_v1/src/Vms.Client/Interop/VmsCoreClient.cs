@@ -553,7 +553,7 @@ internal sealed unsafe class VmsCoreClient : IDisposable
     /// </summary>
     public string BizRequest(string bizType, string paramJson)
     {
-        const int cap = 60_000 + 256 + 1;   // 对齐 vms_api.h 的 VMS_BIZ_RESP_CAP，多 1 字节给 NUL
+        const int cap = 4 * 1024 * 1024 + 256 + 1;   // 对齐 vms_api.h 的 VMS_BIZ_RESP_CAP(4MiB+256)，多 1 字节给 NUL
         var buffer = new byte[cap];
         fixed (byte* p = buffer)
         {

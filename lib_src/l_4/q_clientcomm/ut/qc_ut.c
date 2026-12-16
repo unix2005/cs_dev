@@ -96,7 +96,7 @@ int main(void)
     {
         uint16_t tag;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(buf + o2, off - o2, &tag, &v, &vlen, &used) != 0)
             break;
@@ -125,7 +125,7 @@ int main(void)
         {
             uint16_t tag;
             const uint8_t *v;
-            uint16_t vlen;
+            uint32_t vlen;
             size_t used;
             if (q_codec_tlv_decode(sbuf + roff, soff - roff, &tag, &v, &vlen, &used) != 0)
                 break;

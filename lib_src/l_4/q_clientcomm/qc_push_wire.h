@@ -41,7 +41,7 @@ static inline double qc_push_be_f64(uint64_t be)
 
 /* 追加一条 TLV；cap 为 out 剩余容量。成功 0，失败 -1（缓冲不足）。 */
 int qc_push_tlv_put(uint8_t *out, size_t cap, size_t *off,
-                    uint16_t tag, const void *val, uint16_t vlen);
+                    uint16_t tag, const void *val, uint32_t vlen);
 
 /* 大端序列化便捷版：内部先把值转成 wire 字节再 tlv_put。
    **必须用这组函数而不是直接传 &u/&d** —— TLV 拷的是原始字节，

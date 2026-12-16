@@ -41,9 +41,10 @@
 
         <!-- 单页最大条数上限（默认 100）。
              客户端传入的 limit 超过该值会被截断为 page_limit_max；0 表示不限制。
-             注意：bizd 的 BODY TLV 上限为 60000 字节、biz 帧上限为 65536 字节，
-             一条车辆 JSON 约 480 字节，100 条约 48KB 已接近单帧上限；
-             盲目调大可能导致响应超限被 bizd 截断或报错，请谨慎调整。 -->
+             注意：bizd 的 BODY TLV 与 biz 帧上限均已扩至 4MiB（Q_IPC_TLV_MAX），
+             一条车辆 JSON 约 480 字节，单页理论上可到数千条；
+             但响应仍须整体放入单条 BODY TLV，过大时 bizd 会显式报错而不再截断，
+             请按实际响应体积谨慎调整。 -->
         <page_limit_max>100</page_limit_max>
 
         <!-- 是否校验请求 token（默认 1）。

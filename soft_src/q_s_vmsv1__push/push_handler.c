@@ -19,9 +19,9 @@
 
 /* token 是否有效（桩）：存在且非全零。全零意味着 netd_B 没把会话 Token 透传下来，
    或客户端根本没登录 —— 两者都必须拒绝，否则鉴权形同虚设。 */
-static int token_ok(const uint8_t *token, uint16_t len)
+static int token_ok(const uint8_t *token, uint32_t len)
 {
-    uint16_t i;
+    uint32_t i;
     int      nz = 0;
 
     if (!token || len < PUSH_TOKEN_LEN)
@@ -47,7 +47,7 @@ static int send_result(push_session_t *s, uint32_t result)
 
 /* BEGIN：登记会话（组织/账号/通道绑定），应答 RESULT=0。
    返回 0 会话建立（或已建立）；<0 连接应关闭。 */
-static int handle_begin(push_session_t *s, const uint8_t *tok, uint16_t toklen,
+static int handle_begin(push_session_t *s, const uint8_t *tok, uint32_t toklen,
                         const uint8_t *chanid, const uint8_t *userid,
                         const char *user_name)
 {
@@ -92,9 +92,10 @@ static void handle_sub_delta(push_session_t *s, const uint8_t *body, size_t blen
     int      op = -1;
     uint32_t nadd = 0u, nrm = 0u;
 
-    while (off < blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
-        uint16_t       tag, vlen;
+        uint16_t       tag;
+        uint32_t       vlen;
         const uint8_t *val;
         size_t         used;
 
@@ -144,16 +145,17 @@ int push_handle_frame(push_session_t *s, const uint8_t *frame, size_t flen)
     uint16_t       cmd = 0u;
     const uint8_t *tok = NULL, *chanid = NULL, *userid = NULL, *body = NULL;
     char           user_name[PUSH_USER_MAX];
-    uint16_t       toklen = 0u, bodylen = 0u;
+    uint32_t       toklen = 0u, bodylen = 0u;
 
-    if (!s || !frame || flen < 4u)
+    if (!s || !frame || flen < Q_CODEC_TLV_HDR_LEN)
         return -1;
 
     user_name[0] = '\0';       /* 无 USERNAME TLV 时保持空串（未知用户 -> 根组织） */
 
-    while (off < flen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= flen)
     {
-        uint16_t       tag, vlen;
+        uint16_t       tag;
+        uint32_t       vlen;
         const uint8_t *val;
         size_t         used;
 

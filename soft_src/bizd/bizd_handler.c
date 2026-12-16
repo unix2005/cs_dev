@@ -136,9 +136,10 @@ static cJSON *body_to_params(const uint8_t *body, size_t blen)
     if (!params)
         return NULL;
 
-    while (off < blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
-        uint16_t       tag = 0u, vlen = 0u;
+        uint16_t       tag = 0u;
+        uint32_t       vlen = 0u;
         const uint8_t *val  = NULL;
         size_t         used = 0u;
         const char    *name;
@@ -207,6 +208,7 @@ static int bizd_hnd(uint16_t cmd, const uint8_t *body, size_t body_len,
     bizd_conn_t  *c;
     cJSON        *root, *ctx, *params;
     char         *req = NULL, *rsp = NULL;
+    char          cid[INET6_ADDRSTRLEN + 128];
     int           rc = -1;
 
     if (!u || !u->g || !u->c)
@@ -263,22 +265,34 @@ out:
 
     /* 组装外层 TLV 响应：RESULT [+ BODY（下游响应原样回传，netd 透传给客户端）] */
     {
-        size_t  off = 0u, n = 0u;
-        uint8_t rb[4];
+        size_t   off = 0u, n = 0u;
+        uint8_t  rb[4];
+        uint32_t result = (rc == 0) ? (uint32_t)Q_IPC_R_OK
+                                    : (uint32_t)Q_IPC_R_UNAVAILABLE;
+        size_t   blen = 0u;
 
-        bizd_put_be32(rb, (rc == 0) ? (uint32_t)Q_IPC_R_OK : (uint32_t)Q_IPC_R_UNAVAILABLE);
+        if (rc == 0 && rsp)
+        {
+            blen = strlen(rsp);
+            /* 超过单条 TLV 上限不静默截断：回显式错误结果，避免把半截 JSON 当成功响应 */
+            if (blen > Q_IPC_TLV_MAX)
+            {
+                QLOG_WARN(c->g->log, "下游响应超限 %lu > %u，回 INTERNAL（%s）",
+                          (unsigned long)blen, (unsigned)Q_IPC_TLV_MAX,
+                          bizd_cid(c, cid, sizeof(cid)));
+                result = (uint32_t)Q_IPC_R_INTERNAL;
+                blen = 0u;
+            }
+        }
+
+        bizd_put_be32(rb, result);
         if (q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_RESULT, rb, 4u, &n) == 0)
         {
             off += n;
-            if (rc == 0 && rsp)
-            {
-                size_t blen = strlen(rsp);
-                if (blen > Q_IPC_TLV_MAX)
-                    blen = Q_IPC_TLV_MAX;
-                if (q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_BODY,
-                                       (const uint8_t *)rsp, (uint16_t)blen, &n) == 0)
-                    off += n;
-            }
+            if (rc == 0 && rsp && blen > 0u &&
+                q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_BODY,
+                                   (const uint8_t *)rsp, (uint32_t)blen, &n) == 0)
+                off += n;
             *out_len = off;
         }
     }
@@ -383,7 +397,7 @@ out:
         if (result == (uint32_t)Q_IPC_R_OK && rawlen > 0)
         {
             if (q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_BODY,
-                                   raw, (uint16_t)rawlen, &n) == 0)
+                                   raw, (uint32_t)rawlen, &n) == 0)
                 off += n;
         }
         *out_len = off;

@@ -709,14 +709,23 @@ int main(int argc, char **argv)
        客户端约定 TLV-only：这里只把下游 JSON 原文打印出来供对账，不做解析。 */
     if (!a.no_biz)
     {
-        /* 列表类业务（companies/vehicles）一页 JSON 可达数十 KB，
-           缓冲必须大于 Q_IPC_TLV_MAX(60000)，否则门面会直接报"缓冲不足"。 */
-        uint8_t resp[65536];
+        /* 列表类业务（companies/vehicles）一页 JSON 可达 4MiB，
+           缓冲必须大于 Q_IPC_TLV_MAX，否则门面会直接报"缓冲不足"。
+           用堆分配避免栈上 4MiB 缓冲在 Windows 默认栈上溢出。 */
+        uint8_t *resp = (uint8_t *)malloc(Q_IPC_TLV_MAX + 256u);
         size_t  rlen = 0u;
+
+        if (!resp)
+        {
+            step(0, "qc_biz_query: malloc(%u) 失败",
+                 (unsigned)(Q_IPC_TLV_MAX + 256u));
+            qc_session_destroy(s);
+            return 1;
+        }
 
         t0 = clock();
         rc = qc_biz_query(s, a.biz_type, a.biz_param, a.biz_offset, a.biz_limit,
-                          resp, sizeof(resp), &rlen);
+                          resp, Q_IPC_TLV_MAX + 256u, &rlen);
         t1 = clock();
         step(rc == 0, "qc_biz_query(type=%s, param=%s, offset=%u, limit=%u) rc=%d  %.0fms",
              a.biz_type, a.biz_param ? a.biz_param : "(none)",
@@ -726,12 +735,13 @@ int main(int argc, char **argv)
         if (rc == 0)
         {
             size_t   off = 0u;
-            uint16_t blen = 0u;
+            uint32_t blen = 0u;
             const uint8_t *body = NULL;
 
-            while (off < rlen)
+            while (off + Q_CODEC_TLV_HDR_LEN <= rlen)
             {
-                uint16_t tag = 0u, vlen = 0u;
+                uint16_t tag = 0u;
+                uint32_t vlen = 0u;
                 const uint8_t *val = NULL;
                 size_t used = 0u;
 
@@ -762,6 +772,7 @@ int main(int argc, char **argv)
             else
                 step(0, "业务响应缺少 BODY");
         }
+        free(resp);
     }
     else
     {

@@ -218,7 +218,7 @@ const char *push_veh_plate(uint32_t i)
 /* ===================== TLV 组帧（与 qc_push_parse_traj/parse_alarm 严格对齐） ===================== */
 
 static int tlv_put(uint8_t *out, size_t cap, size_t *off, uint16_t tag,
-                   const void *val, uint16_t vlen)
+                   const void *val, uint32_t vlen)
 {
     size_t n = 0u;
 
@@ -235,9 +235,9 @@ static int tlv_put_text(uint8_t *out, size_t cap, size_t *off, uint16_t tag, con
 
     if (len == 0u)
         return 0;                       /* 空文本不发：解析侧有默认值 */
-    if (len > 0xFFFFu)
+    if (len > Q_IPC_TLV_MAX)
         return -1;
-    return tlv_put(out, cap, off, tag, s, (uint16_t)len);
+    return tlv_put(out, cap, off, tag, s, (uint32_t)len);
 }
 
 static int tlv_put_u32(uint8_t *out, size_t cap, size_t *off, uint16_t tag, uint32_t v)
@@ -379,9 +379,19 @@ void push_sim_deliver_locked(uint64_t now_ms)
     uint32_t       nfired, i, k;
     uint32_t       n = push_veh_count();
     push_session_t *s;
-    uint8_t        inner[PUSH_MAXMSG];        /* 推送域 TLV 序列（push_build_* 产物） */
-    uint8_t        wire[PUSH_MAXMSG + 16u];   /* 外层帧：TLV(CMD)+TLV(BODY) */
+    uint8_t        *inner;                    /* 推送域 TLV 序列（push_build_* 产物） */
+    uint8_t        *wire;                     /* 外层帧：TLV(CMD)+TLV(BODY) */
     size_t         ilen, wlen;
+
+    /* 帧上限已扩至 4MiB+余量，必须堆分配，避免在栈上放两个 4MiB 缓冲 */
+    inner = (uint8_t *)malloc(PUSH_MAXMSG);
+    wire  = (uint8_t *)malloc(PUSH_MAXMSG);
+    if (!inner || !wire)
+    {
+        free(inner);
+        free(wire);
+        return;
+    }
 
     nfired = sim_tick_locked(now_ms, fired, PUSH_FIRED_MAX);
 
@@ -401,11 +411,11 @@ void push_sim_deliver_locked(uint64_t now_ms)
             if (!subd || now_ms < v->next_emit_ms)
                 continue;
 
-            ilen = push_build_traj(inner, sizeof(inner), v->vehicle_id, v->lon, v->lat,
+            ilen = push_build_traj(inner, PUSH_MAXMSG, v->vehicle_id, v->lon, v->lat,
                                    v->speed_kph, (uint32_t)v->online, v->active_alarm);
             if (ilen == 0u)
                 continue;
-            wlen = push_wrap_cmd_body(Q_CHAN_CMD_PUSH_TRAJ, inner, ilen, wire, sizeof(wire));
+            wlen = push_wrap_cmd_body(Q_CHAN_CMD_PUSH_TRAJ, inner, ilen, wire, PUSH_MAXMSG);
             if (wlen == 0u)
                 continue;
             if (push_send_frame(s->fd, wire, wlen) != 0)
@@ -428,12 +438,12 @@ void push_sim_deliver_locked(uint64_t now_ms)
 
             if (!push_org_in_subtree(s->org_id, v->org_id))
                 continue;
-            ilen = push_build_alarm(inner, sizeof(inner), v->vehicle_id, v->org_id,
+            ilen = push_build_alarm(inner, PUSH_MAXMSG, v->vehicle_id, v->org_id,
                                     v->plate, a->type, v->lon, v->lat, a->text,
                                     addr_of(v->lon, v->lat));
             if (ilen == 0u)
                 continue;
-            wlen = push_wrap_cmd_body(Q_CHAN_CMD_PUSH_ALARM, inner, ilen, wire, sizeof(wire));
+            wlen = push_wrap_cmd_body(Q_CHAN_CMD_PUSH_ALARM, inner, ilen, wire, PUSH_MAXMSG);
             if (wlen == 0u)
                 continue;
             if (push_send_frame(s->fd, wire, wlen) != 0)
@@ -451,6 +461,9 @@ void push_sim_deliver_locked(uint64_t now_ms)
         k_alarms[i].fired = 0;
         k_alarms[i].next_ms = now_ms + k_alarms[i].period_ms;
     }
+
+    free(inner);
+    free(wire);
 }
 
 /* ===================== 自检（--selftest） =====================
@@ -459,13 +472,14 @@ void push_sim_deliver_locked(uint64_t now_ms)
  * "经纬度是乱码/时间不对"，而这种错在 e2e 里极难定位。 */
 
 /* 从 TLV 序列里取指定 tag 的值指针/长度；找不到返回 NULL */
-static const uint8_t *tlv_find(const uint8_t *buf, size_t len, uint16_t tag, uint16_t *vlen)
+static const uint8_t *tlv_find(const uint8_t *buf, size_t len, uint16_t tag, uint32_t *vlen)
 {
     size_t off = 0u;
 
-    while (off + 4u <= len)
+    while (off + Q_CODEC_TLV_HDR_LEN <= len)
     {
-        uint16_t       t, vl;
+        uint16_t       t;
+        uint32_t       vl;
         const uint8_t *v;
         size_t         used;
 
@@ -492,7 +506,7 @@ int push_selftest(void)
     int fails = 0;
     uint8_t buf[1024];
     size_t  blen;
-    uint16_t vl;
+    uint32_t vl;
     const uint8_t *v;
     uint64_t be;
     double   d;
@@ -567,7 +581,7 @@ int push_selftest(void)
         v = tlv_find(wire, wlen, Q_IPC_T_CMD, &vl);
         fails += check(v && vl == 2u && v[0] == 0x00 && v[1] == 0x52u, "wrap: CMD=0x0052 在首");
         v = tlv_find(wire, wlen, Q_IPC_T_BODY, &vl);
-        fails += check(v && vl == (uint16_t)blen && memcmp(v, buf, blen) == 0,
+        fails += check(v && vl == (uint32_t)blen && memcmp(v, buf, blen) == 0,
                        "wrap: BODY 原样包含 inner");
 
         blen = push_build_alarm(buf, sizeof(buf), "京A10003-2", "31", "京A10003",
@@ -576,7 +590,7 @@ int push_selftest(void)
         v = tlv_find(wire, wlen, Q_IPC_T_CMD, &vl);
         fails += check(v && vl == 2u && v[0] == 0x00 && v[1] == 0x53u, "wrap: ALARM CMD=0x0053");
         v = tlv_find(wire, wlen, Q_IPC_T_BODY, &vl);
-        fails += check(v && vl == (uint16_t)blen && memcmp(v, buf, blen) == 0,
+        fails += check(v && vl == (uint32_t)blen && memcmp(v, buf, blen) == 0,
                        "wrap: ALARM BODY 原样包含 inner");
     }
 

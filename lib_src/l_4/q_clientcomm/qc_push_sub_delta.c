@@ -21,8 +21,8 @@
 /* 集合扩容：按 2 倍增长，初始 64。5000 辆车 = 80 次扩容内的 200KB，可接受 */
 #define QC_PUSH_VIDS_INIT 64u
 
-/* 帧缓冲：Q_PUSH_SHARD_MAX 个 ID 的最坏情况（4B TLV 头 + 40B 键）+ OP TLV + 余量 */
-#define QC_PUSH_DELTA_BUF (Q_PUSH_SHARD_MAX * 48u + 64u)
+/* 帧缓冲：Q_PUSH_SHARD_MAX 个 ID 的最坏情况（6B TLV 头 + 40B 键）+ OP TLV + 余量 */
+#define QC_PUSH_DELTA_BUF (Q_PUSH_SHARD_MAX * (Q_CODEC_TLV_HDR_LEN + QC_PUSH_KEY_LEN) + 64u)
 
 /* 在集合中找 key；返回下标，找不到返回 -1（调用方须持锁） */
 static int32_t sub_find_locked(const qc_push_t *p, const char *key)

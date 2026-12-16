@@ -7,7 +7,8 @@ push 推送微服务裸协议探针（q_service_push / pushd，默认 sock=/var/
       快速验证「推送会话建立 / 增量订阅 / TRAJ-ALARM 下发 / 组织子树过滤」是否正确。
 
       wire 契约（与 srv_push.h 文件头、netd_B 的 netd_ipc.c 完全一致，勿漂移）：
-      - 传输：Unix Socket；分帧 [4 字节大端长度][TLV 序列]。
+      - 传输：Unix Socket；分帧 [4 字节大端长度][TLV 序列]；
+              TLV 布局 tag(2,网络序)+len(4,网络序,uint32)+val(len)。
       - C→S BEGIN     : TLV(CMD=0x0050) + TLV(SRCIP) + TLV(CHANID) + TLV(USERID)
                          + TLV(TOKEN 32B)? + TLV(USERNAME)?   应答：TLV(RESULT=uint32 BE)
       - C→S SUB_DELTA : TLV(CMD=0x0051) + TLV(CHANID) + TLV(BODY=OP 1B + VID*n)  免回执
@@ -76,8 +77,14 @@ Q_IPC_R_OK, Q_IPC_R_UNAUTHORIZED = 0, 3
 
 
 # ===================== TLV / 帧 编解码 =====================
+# TLV 头：tag(2,网络序) + len(4,网络序,uint32)，与 q_codec.h Q_CODEC_VERSION=2 对齐
+Q_IPC_TLV_MAX = 4 * 1024 * 1024
+Q_IPC_MAXMSG = Q_IPC_TLV_MAX + 64 * 1024
+TLV_HDR_LEN = 6
+
+
 def tlv(tag, val):
-    return struct.pack(">HH", tag, len(val)) + val
+    return struct.pack(">HI", tag, len(val)) + val
 
 
 def tlv_u16(tag, v):
@@ -99,9 +106,9 @@ def frame(body):
 def tlv_iter(buf):
     """遍历 TLV 序列，yield (tag, val)。遇非法结构停止（与服务端同策略：粗鲁但够用）。"""
     off = 0
-    while off + 4 <= len(buf):
-        tag, vlen = struct.unpack_from(">HH", buf, off)
-        off += 4
+    while off + TLV_HDR_LEN <= len(buf):
+        tag, vlen = struct.unpack_from(">HI", buf, off)
+        off += TLV_HDR_LEN
         if off + vlen > len(buf):
             break
         yield tag, buf[off:off + vlen]
@@ -152,7 +159,7 @@ class PushProbe(object):
                 return None
             hdr += chunk
         n = struct.unpack(">I", hdr)[0]
-        if n == 0 or n > 4 * 1024 * 1024:
+        if n == 0 or n > Q_IPC_MAXMSG:
             raise RuntimeError("非法长度前缀: %d" % n)
         buf = b""
         while len(buf) < n:

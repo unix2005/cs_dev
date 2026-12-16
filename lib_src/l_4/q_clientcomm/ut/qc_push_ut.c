@@ -52,12 +52,12 @@ static void test_f64_roundtrip(void)
 /* ---------- 2. SUB_DELTA 组帧（分片边界） ---------- */
 static void test_build_delta(void)
 {
-    uint8_t buf[Q_PUSH_SHARD_MAX * 48u + 64u];
+    uint8_t buf[Q_PUSH_SHARD_MAX * (Q_CODEC_TLV_HDR_LEN + QC_PUSH_KEY_LEN) + 64u];
     const char *ids[3];
     size_t blen = 0;
     uint16_t tag;
     const uint8_t *v;
-    uint16_t vlen;
+    uint32_t vlen;
     size_t used, off;
     int nids = 0, nop = 0;
 
@@ -68,7 +68,7 @@ static void test_build_delta(void)
     CHECK(qc_push_build_delta(buf, sizeof(buf), Q_PUSH_OP_ADD, ids, 3, &blen) == 0,
           "build_delta ADD 失败");
     off = 0;
-    while (off + 4u <= blen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= blen)
     {
         CHECK(q_codec_tlv_decode(buf + off, blen - off, &tag, &v, &vlen, &used) == 0,
               "delta TLV 解析失败 off=%zu", off);
@@ -115,14 +115,14 @@ static size_t build_traj(uint8_t *buf, size_t cap)
 {
     size_t off = 0;
 
-    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_VID, "京A12345-1", (uint16_t)strlen("京A12345-1")) == 0, "put vid");
+    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_VID, "京A12345-1", (uint32_t)strlen("京A12345-1")) == 0, "put vid");
     CHECK(qc_push_put_f64(buf, cap, &off, Q_IPC_T_PUSH_LON, 116.397128) == 0, "put lon");
     CHECK(qc_push_put_f64(buf, cap, &off, Q_IPC_T_PUSH_LAT, 39.916527) == 0, "put lat");
     CHECK(qc_push_put_u32(buf, cap, &off, Q_IPC_T_PUSH_SPEED, 87u) == 0, "put speed");
     CHECK(qc_push_put_u32(buf, cap, &off, Q_IPC_T_PUSH_ONLINE, 1u) == 0, "put online");
     CHECK(qc_push_put_u32(buf, cap, &off, Q_IPC_T_PUSH_AFLAGS, Q_PUSH_ALARM_OVERSPEED) == 0, "put aflags");
-    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_TV, "2026-10-23 10:30:00", (uint16_t)strlen("2026-10-23 10:30:00")) == 0, "put tv");
-    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_ADDR, "北京市朝阳区", (uint16_t)strlen("北京市朝阳区")) == 0, "put addr");
+    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_TV, "2026-10-23 10:30:00", (uint32_t)strlen("2026-10-23 10:30:00")) == 0, "put tv");
+    CHECK(qc_push_tlv_put(buf, cap, &off, Q_IPC_T_PUSH_ADDR, "北京市朝阳区", (uint32_t)strlen("北京市朝阳区")) == 0, "put addr");
     return off;
 }
 
@@ -160,15 +160,15 @@ static void test_alarm(void)
     qc_alarm_t a;
 
     printf("[4] ALARM 解析\n");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_VID, "京B00001-2", (uint16_t)strlen("京B00001-2")) == 0, "put vid");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ORG, "ORG_ROOT/ORG_A", (uint16_t)strlen("ORG_ROOT/ORG_A")) == 0, "put org");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_PLATE, "京B00001", (uint16_t)strlen("京B00001")) == 0, "put plate");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_VID, "京B00001-2", (uint32_t)strlen("京B00001-2")) == 0, "put vid");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ORG, "ORG_ROOT/ORG_A", (uint32_t)strlen("ORG_ROOT/ORG_A")) == 0, "put org");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_PLATE, "京B00001", (uint32_t)strlen("京B00001")) == 0, "put plate");
     CHECK(qc_push_put_u32(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ATYPE, Q_PUSH_ALARM_FATIGUE) == 0, "put atype");
     CHECK(qc_push_put_f64(buf, sizeof(buf), &off, Q_IPC_T_PUSH_LON, 116.5) == 0, "put lon");
     CHECK(qc_push_put_f64(buf, sizeof(buf), &off, Q_IPC_T_PUSH_LAT, 39.5) == 0, "put lat");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_TV, "2026-10-23 10:31:00", (uint16_t)strlen("2026-10-23 10:31:00")) == 0, "put tv");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ATEXT, "疲劳驾驶报警", (uint16_t)strlen("疲劳驾驶报警")) == 0, "put atext");
-    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ADDR, "海淀区", (uint16_t)strlen("海淀区")) == 0, "put addr");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_TV, "2026-10-23 10:31:00", (uint32_t)strlen("2026-10-23 10:31:00")) == 0, "put tv");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ATEXT, "疲劳驾驶报警", (uint32_t)strlen("疲劳驾驶报警")) == 0, "put atext");
+    CHECK(qc_push_tlv_put(buf, sizeof(buf), &off, Q_IPC_T_PUSH_ADDR, "海淀区", (uint32_t)strlen("海淀区")) == 0, "put addr");
     blen = off;
 
     CHECK(qc_push_parse_alarm(buf, blen, &a) == 0, "parse_alarm 失败");

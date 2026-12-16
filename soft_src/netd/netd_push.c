@@ -28,7 +28,7 @@
 #include <pthread.h>
 
 /* 推送帧缓冲：单帧明文 <= NETD_PLAIN_MAX（与 conn_worker 同口径）；
-   pushd 侧单帧上限 PUSH_MAXMSG=65536，这里取 64KB+余量对齐 Q_IPC_MAXMSG。 */
+   pushd 侧单帧上限 PUSH_MAXMSG 与 Q_IPC_MAXMSG 对齐（4MiB+余量）。 */
 #define PUSH_FRAME_MAX Q_IPC_MAXMSG
 
 /* 读线程循环的 recv 超时：与 worker 一致，超时后检查 stop 标志，
@@ -163,10 +163,12 @@ static size_t push_build_frame(uint8_t *out, size_t outcap, uint16_t cmd,
         return 0u;
     off += n;
 
+    if (blen > Q_IPC_TLV_MAX)
+        return 0u;
     if (blen > 0u && body)
     {
         if (q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_BODY, body,
-                               (uint16_t)blen, &n) != 0)
+                               (uint32_t)blen, &n) != 0)
             return 0u;
         off += n;
     }
@@ -192,7 +194,7 @@ static size_t push_build_frame(uint8_t *out, size_t outcap, uint16_t cmd,
         if (c->user_name[0] &&
             q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_USERNAME,
                                (const uint8_t *)c->user_name,
-                               (uint16_t)strlen(c->user_name), &n) != 0)
+                               (uint32_t)strlen(c->user_name), &n) != 0)
             return 0u;
         off += n;
     }
@@ -236,7 +238,8 @@ static void *push_reader_thread(void *arg)
         size_t   flen = 0u, off = 0u;
         uint16_t cmd = 0u;
         const uint8_t *body = NULL;
-        uint16_t tag = 0u, vlen = 0u, blen = 0u;
+        uint16_t tag = 0u;
+        uint32_t vlen = 0u, blen = 0u;
         const uint8_t *val = NULL;
         size_t   used = 0u;
         int      rc;
@@ -247,7 +250,7 @@ static void *push_reader_thread(void *arg)
         if (rc != 0)
             break;                     /* EOF / 错误：UDS 链路已断 */
 
-        while (off < flen)
+        while (off + Q_CODEC_TLV_HDR_LEN <= flen)
         {
             if (q_codec_tlv_decode(buf + off, flen - off, &tag, &val, &vlen, &used) != 0)
                 break;
@@ -289,7 +292,8 @@ static void *push_reader_thread(void *arg)
 
 int push_begin(netd_conn_t *c, uint32_t *result)
 {
-    uint8_t  req[Q_IPC_LENPFX + 3u * (4u + Q_IPC_TLV_MAX) + 64u];
+    /* BEGIN 不带业务体，帧内只有 CMD/CHANID/SRCIP/USERID/TOKEN/USERNAME，512B 足够 */
+    uint8_t  req[512];
     uint8_t  rsp[64];
     size_t   reqlen, rsplen = 0u;
     uint32_t r = Q_IPC_R_UNAVAILABLE;
@@ -344,12 +348,13 @@ int push_begin(netd_conn_t *c, uint32_t *result)
     }
     {
         size_t   off = 0u;
-        uint16_t tag = 0u, vlen = 0u;
+        uint16_t tag = 0u;
+        uint32_t vlen = 0u;
         const uint8_t *val = NULL;
         size_t   used = 0u;
         int      got = 0;
 
-        while (off < rsplen)
+        while (off + Q_CODEC_TLV_HDR_LEN <= rsplen)
         {
             if (q_codec_tlv_decode(rsp + off, rsplen - off, &tag, &val, &vlen, &used) != 0)
                 break;
@@ -417,16 +422,31 @@ fail:
 
 void push_forward_delta(netd_conn_t *c, const uint8_t *body, size_t blen)
 {
-    uint8_t req[Q_IPC_LENPFX + 3u * (4u + Q_IPC_TLV_MAX) + 64u];
-    size_t  reqlen;
-    char    cid[INET6_ADDRSTRLEN + 128];
+    uint8_t *req;
+    size_t   reqlen;
+    char     cid[INET6_ADDRSTRLEN + 128];
 
     if (!c || c->push.fd < 0 || !body || blen == 0u)
         return;                         /* 未建 UDS：静默丢弃（订阅集合以本地为真相） */
-
-    reqlen = push_build_frame(req, sizeof(req), Q_CHAN_CMD_PUSH_SUB_DELTA, c, body, blen);
-    if (reqlen == 0u)
+    if (blen > Q_IPC_TLV_MAX)
+    {
+        QLOG_WARN(c->g->log, "SUB_DELTA 超限 %lu > %u，丢弃（%s）",
+                  (unsigned long)blen, (unsigned)Q_IPC_TLV_MAX,
+                  netd_cid(c, cid, sizeof(cid)));
         return;
+    }
+
+    /* 帧含 4MiB 订阅体 + 外层 TLV，堆分配避免栈溢出 */
+    req = (uint8_t *)malloc(PUSH_FRAME_MAX);
+    if (!req)
+        return;
+    reqlen = push_build_frame(req, PUSH_FRAME_MAX, Q_CHAN_CMD_PUSH_SUB_DELTA,
+                              c, body, blen);
+    if (reqlen == 0u)
+    {
+        free(req);
+        return;
+    }
     if (push_ipc_send_frame(c->push.fd, req, reqlen) != 0)
     {
         /* 写失败：UDS 可能已断。不在此处拆链（读线程会发现并 shutdown 客户端），
@@ -434,6 +454,7 @@ void push_forward_delta(netd_conn_t *c, const uint8_t *body, size_t blen)
         QLOG_WARN(c->g->log, "向 pushd 转发 SUB_DELTA 失败（%s）",
                   netd_cid(c, cid, sizeof(cid)));
     }
+    free(req);
 }
 
 void push_teardown(netd_conn_t *c)

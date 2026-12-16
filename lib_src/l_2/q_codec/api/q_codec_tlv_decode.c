@@ -6,17 +6,22 @@
 #include "q_codec.h"
 
 int q_codec_tlv_decode(const uint8_t *buf, size_t buflen, uint16_t *tag,
-                       const uint8_t **val, uint16_t *vlen, size_t *consumed)
+                       const uint8_t **val, uint32_t *vlen, size_t *consumed)
 {
-    if (!buf || buflen < 4 || !tag || !val || !vlen || !consumed)
+    if (!buf || buflen < (size_t)Q_CODEC_TLV_HDR_LEN ||
+        !tag || !val || !vlen || !consumed)
         return -1;
 
     const uint8_t *p = buf;
-    memcpy(tag, p, 2); *tag = ntohs(*tag); p += 2;
-    memcpy(vlen, p, 2); *vlen = ntohs(*vlen); p += 2;
-    if ((size_t)4 + *vlen > buflen)
+    uint16_t t = 0u;
+    uint32_t l = 0u;
+    memcpy(&t, p, 2); t = ntohs(t); p += 2;
+    memcpy(&l, p, 4); l = ntohl(l); p += 4;
+    if ((size_t)l > buflen - (size_t)Q_CODEC_TLV_HDR_LEN)
         return -1;
+    *tag = t;
+    *vlen = l;
     *val = p;
-    *consumed = (size_t)4 + *vlen;
+    *consumed = (size_t)Q_CODEC_TLV_HDR_LEN + (size_t)l;
     return 0;
 }

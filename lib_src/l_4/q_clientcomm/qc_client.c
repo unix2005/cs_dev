@@ -49,9 +49,9 @@ static int qc_set_timeout(q_fd_t fd, int sec)
 #endif
 }
 
-/* 业务请求体内层 TLV 拼装缓冲上限（AUTHTOK+BIZ_TYPE+BIZ_PARAM+分页）。
-   BIZ_PARAM 走文本 JSON，2048 对过滤条件/分页场景足够；超出直接报错而非静默截断。 */
-#define QC_BIZ_BODY_MAX 2048u
+/* 业务请求体内层 TLV 拼装上限（AUTHTOK+BIZ_TYPE+BIZ_PARAM+分页）。
+   与单条 IPC TLV val 上限一致（4MiB）；大参数按需堆分配，绝不静默截断。 */
+#define QC_BIZ_BODY_MAX Q_IPC_TLV_MAX
 
 /* 从明文 TLV 中提取 RESULT（uint32 网络序）。
    返回 >=0 找到的 RESULT 值（0=成功）；-1 未找到 RESULT（视为无错误指示）；
@@ -59,11 +59,11 @@ static int qc_set_timeout(q_fd_t fd, int sec)
 static int qc_extract_result(const uint8_t *buf, size_t len)
 {
     size_t off = 0;
-    while (off + 4 <= len)
+    while (off + Q_CODEC_TLV_HDR_LEN <= len)
     {
         uint16_t tag;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(buf + off, len - off, &tag, &v, &vlen, &used) != 0)
             return -2;
@@ -215,7 +215,7 @@ int qc_connect(qc_session_t *s, const char *host, int port)
 
 /* 追加一条 TLV 到 out（cap 为剩余容量），更新 *off */
 static int qc_append_tlv(uint8_t *out, size_t cap, size_t *off,
-                         uint16_t tag, const uint8_t *val, uint16_t vlen)
+                         uint16_t tag, const uint8_t *val, uint32_t vlen)
 {
     size_t n = 0;
     if (q_codec_tlv_encode(out + *off, cap - *off, tag, val, vlen, &n) != 0)
@@ -230,18 +230,20 @@ static int qc_build_login_body(const char *username, const uint8_t pwd_hash[32],
                                const char *cver, uint8_t *body, size_t cap, size_t *blen)
 {
     size_t off = 0;
+    if (devid_len > 0xFFFFFFFFu)
+        return -1;
     if (qc_append_tlv(body, cap, &off, Q_IPC_T_USERNAME,
-                      (const uint8_t *)username, (uint16_t)strlen(username)) != 0)
+                      (const uint8_t *)username, (uint32_t)strlen(username)) != 0)
         return -1;
     if (qc_append_tlv(body, cap, &off, Q_IPC_T_PWDHASH, pwd_hash, 32) != 0)
         return -1;
     if (qc_append_tlv(body, cap, &off, Q_IPC_T_OTP,
-                      (const uint8_t *)otp, (uint16_t)strlen(otp)) != 0)
+                      (const uint8_t *)otp, (uint32_t)strlen(otp)) != 0)
         return -1;
-    if (qc_append_tlv(body, cap, &off, Q_IPC_T_DEVID, devid, (uint16_t)devid_len) != 0)
+    if (qc_append_tlv(body, cap, &off, Q_IPC_T_DEVID, devid, (uint32_t)devid_len) != 0)
         return -1;
     if (qc_append_tlv(body, cap, &off, Q_IPC_T_CVER,
-                      (const uint8_t *)cver, (uint16_t)strlen(cver)) != 0)
+                      (const uint8_t *)cver, (uint32_t)strlen(cver)) != 0)
         return -1;
     *blen = off;
     return 0;
@@ -272,34 +274,47 @@ int qc_biz_query(qc_session_t *s, const char *biz_type, const char *param_json,
                  uint32_t offset, uint32_t limit,
                  uint8_t *resp_out, size_t resp_cap, size_t *resp_len_out)
 {
-    uint8_t body[QC_BIZ_BODY_MAX];
-    size_t  blen = 0u, plen;
+    uint8_t *body = NULL;
+    size_t  blen = 0u, tlen, plen, cap;
     uint16_t cmd_out = 0;
+    int      rc;
 
     if (!s || !biz_type || !biz_type[0] || !resp_out || resp_cap == 0u || !resp_len_out)
         return -1;
     if (!s->authed)
         return -1;                      /* 未登录：没有可随带的 Token */
 
+    tlen = strlen(biz_type);
     plen = param_json ? strlen(param_json) : 0u;
-    if (plen > (size_t)(QC_BIZ_BODY_MAX - 256u))
+    if (tlen > (size_t)Q_IPC_TLV_MAX || plen > (size_t)Q_IPC_TLV_MAX)
+        return -1;
+    /* 整条业务体（AUTHTOK+BIZ_TYPE+BIZ_PARAM+分页 TLV）须 <= 单条 TLV 上限 */
+    if (tlen + plen > (size_t)QC_BIZ_BODY_MAX - 128u)
         return -1;                      /* 参数过大：宁可报错也不静默截断 */
 
-    /* 1) 会话 Token（业务鉴权凭据；服务端校验非空且绑定本通道） */
-    if (qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_AUTHTOK,
-                      s->token, Q_CHAN_TOKEN_LEN) != 0)
+    cap = (size_t)Q_CODEC_TLV_HDR_LEN + Q_CHAN_TOKEN_LEN +
+          (size_t)Q_CODEC_TLV_HDR_LEN + tlen +
+          (plen > 0u ? (size_t)Q_CODEC_TLV_HDR_LEN + plen : 0u) +
+          2u * ((size_t)Q_CODEC_TLV_HDR_LEN + 4u) + 32u;
+    body = (uint8_t *)malloc(cap);
+    if (!body)
         return -1;
 
+    /* 1) 会话 Token（业务鉴权凭据；服务端校验非空且绑定本通道） */
+    if (qc_append_tlv(body, cap, &blen, Q_IPC_T_AUTHTOK,
+                      s->token, Q_CHAN_TOKEN_LEN) != 0)
+        goto fail;
+
     /* 2) 业务子类型 */
-    if (qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_BIZ_TYPE,
-                      (const uint8_t *)biz_type, (uint16_t)strlen(biz_type)) != 0)
-        return -1;
+    if (qc_append_tlv(body, cap, &blen, Q_IPC_T_BIZ_TYPE,
+                      (const uint8_t *)biz_type, (uint32_t)tlen) != 0)
+        goto fail;
 
     /* 3) 业务参数（可选） */
     if (plen > 0u &&
-        qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_BIZ_PARAM,
-                      (const uint8_t *)param_json, (uint16_t)plen) != 0)
-        return -1;
+        qc_append_tlv(body, cap, &blen, Q_IPC_T_BIZ_PARAM,
+                      (const uint8_t *)param_json, (uint32_t)plen) != 0)
+        goto fail;
 
     /* 4) 分页（limit==0 表示不分页） */
     if (limit > 0u)
@@ -308,20 +323,27 @@ int qc_biz_query(qc_session_t *s, const char *biz_type, const char *param_json,
 
         u32[0] = (uint8_t)(offset >> 24); u32[1] = (uint8_t)(offset >> 16);
         u32[2] = (uint8_t)(offset >> 8);  u32[3] = (uint8_t)(offset);
-        if (qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_PAGE_OFFSET, u32, 4) != 0)
-            return -1;
+        if (qc_append_tlv(body, cap, &blen, Q_IPC_T_PAGE_OFFSET, u32, 4) != 0)
+            goto fail;
 
         u32[0] = (uint8_t)(limit >> 24); u32[1] = (uint8_t)(limit >> 16);
         u32[2] = (uint8_t)(limit >> 8);  u32[3] = (uint8_t)(limit);
-        if (qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_PAGE_LIMIT, u32, 4) != 0)
-            return -1;
+        if (qc_append_tlv(body, cap, &blen, Q_IPC_T_PAGE_LIMIT, u32, 4) != 0)
+            goto fail;
     }
 
-    if (qc_request(s, Q_CHAN_CMD_BIZ_QUERY, body, blen,
-                   resp_out, resp_cap, resp_len_out, &cmd_out) != 0)
+    rc = qc_request(s, Q_CHAN_CMD_BIZ_QUERY, body, blen,
+                    resp_out, resp_cap, resp_len_out, &cmd_out);
+    q_mem_zero(body, cap);
+    free(body);
+    if (rc != 0)
         return -1;
-
     return qc_result_to_ret(qc_extract_result(resp_out, *resp_len_out));
+
+fail:
+    q_mem_zero(body, cap);
+    free(body);
+    return -1;
 }
 
 int qc_hello(qc_session_t *s)
@@ -351,7 +373,7 @@ int qc_fetch_salt(qc_session_t *s, const char *username,
     if (!s || !username || !salt_out || salt_cap == 0 || !salt_len_out)
         return -1;
     if (qc_append_tlv(body, sizeof(body), &blen, Q_IPC_T_USERNAME,
-                      (const uint8_t *)username, (uint16_t)strlen(username)) != 0)
+                      (const uint8_t *)username, (uint32_t)strlen(username)) != 0)
         return -1;
 
     if (qc_request(s, Q_CHAN_CMD_SALT_QUERY, body, blen, resp, sizeof(resp), &rl, &cmd) != 0)
@@ -360,11 +382,11 @@ int qc_fetch_salt(qc_session_t *s, const char *username,
     {
         int result = -1;
         int have_salt = 0;
-        while (off < rl)
+        while (off + Q_CODEC_TLV_HDR_LEN <= rl)
         {
             uint16_t tag;
             const uint8_t *v;
-            uint16_t vlen;
+            uint32_t vlen;
             size_t used;
             if (q_codec_tlv_decode(resp + off, rl - off, &tag, &v, &vlen, &used) != 0)
                 break;
@@ -418,11 +440,11 @@ int qc_login(qc_session_t *s, const char *username, const uint8_t pwd_hash[32],
     {
         int result = -1;
         int have_tok = 0;
-        while (off < rl)
+        while (off + Q_CODEC_TLV_HDR_LEN <= rl)
         {
             uint16_t tag;
             const uint8_t *v;
-            uint16_t vlen;
+            uint32_t vlen;
             size_t used;
             if (q_codec_tlv_decode(resp + off, rl - off, &tag, &v, &vlen, &used) != 0)
                 break;

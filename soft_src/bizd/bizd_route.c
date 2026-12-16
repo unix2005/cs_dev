@@ -45,10 +45,13 @@ int bizd_route_call(uint16_t cmd, const char *req_json, char **rsp_json)
     if (!ep || ep->port <= 0)
         return -1;
 
+    reqlen = strlen(req_json);
+    if (reqlen == 0u || reqlen > Q_IPC_MAXMSG)
+        return -1;
+
     if (q_net_connect(ep->host, ep->port, &fd) != 0)
         return -1;
 
-    reqlen = strlen(req_json);
     msg    = (uint8_t *)malloc(Q_IPC_LENPFX + reqlen);
     if (!msg)
         goto out;

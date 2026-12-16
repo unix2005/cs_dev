@@ -55,7 +55,7 @@ extern "C" {
 #define BIZ_NWORKERS_DEF    8
 #define BIZ_POLL_MS_DEF     200
 #define BIZ_IO_TIMEOUT_SEC  10
-#define BIZ_MAXMSG          65536
+#define BIZ_MAXMSG          Q_IPC_MAXMSG   /* 与 bizd 下游帧上限对齐（4MiB+余量） */
 #define BIZ_LENPFX          4
 #define BIZ_TOKEN_LEN       32      /* token 明文字节数；hex 后 64 字符 */
 
@@ -91,9 +91,8 @@ extern "C" {
 #define BIZ_KW_MAX          64      /* 关键字（车牌/自编号）最大长度 */
 #define BIZ_IDS_MAX         256     /* 单次按主键精确过滤的车辆数上限（对应 VMS_QUERY_MAX_IDS） */
 #define BIZ_PAGE_LIMIT_DEF  50u     /* 未指定 limit 时的默认页大小 */
-#define BIZ_PAGE_LIMIT_MAX  100u    /* 单页上限：受 Q_IPC_TLV_MAX(60000B) 约束 ——
-                                       一条车辆 JSON 约 480B，100 条约 48KB 已接近单帧上限，
-                                       再大会被 bizd 按 TLV 长度截断，客户端拿到残缺 JSON。 */
+#define BIZ_PAGE_LIMIT_MAX  100u    /* 默认单页上限（业务策略值，可经配置调整）；
+                                       TLV 上限已扩至 4MiB，不再受 60000B 限制。 */
 
 /* ===================== 运行期配置（由 biz_conf.xml 载入） ===================== */
 typedef struct

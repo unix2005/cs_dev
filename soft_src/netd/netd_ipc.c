@@ -59,7 +59,7 @@ static size_t ipc_build_req(uint8_t *out, size_t outcap, uint16_t cmd,
     if (blen > 0u)
     {
         if (q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_BODY, body,
-                               (uint16_t)blen, &n) == 0)
+                               (uint32_t)blen, &n) == 0)
             off += n;
     }
 
@@ -85,9 +85,9 @@ static size_t ipc_build_req(uint8_t *out, size_t outcap, uint16_t cmd,
     if (reqid && reqid[0])
     {
         size_t rl = strlen(reqid);
-        if (rl > 0u && rl <= (size_t)UINT16_MAX &&
+        if (rl > 0u && rl <= (size_t)Q_IPC_TLV_MAX &&
             q_codec_tlv_encode(out + off, outcap - off, Q_IPC_T_REQID,
-                               (const uint8_t *)reqid, (uint16_t)rl, &n) == 0)
+                               (const uint8_t *)reqid, (uint32_t)rl, &n) == 0)
             off += n;
     }
 
@@ -105,13 +105,14 @@ int ipc_forward(netd_ctx_t *g, const netd_addr_t *src, uint16_t cmd,
                 const uint8_t token[32], const char *reqid,
                 uint32_t *result, uint8_t *out, size_t outcap, size_t *out_len)
 {
-    uint8_t  req[Q_IPC_LENPFX + 3u * (4u + Q_IPC_TLV_MAX) + 64u];
+    uint8_t *req = NULL;
     uint8_t *rsp = NULL;
     uint8_t  lenbuf[Q_IPC_LENPFX];
     uint8_t  rb[4];
     size_t   reqlen, rsplen = 0u, off = 0u, n = 0u;
     const uint8_t *rbody = NULL, *rtok = NULL;
-    uint16_t tag = 0u, vlen = 0u, rblen = 0u;
+    uint16_t tag = 0u;
+    uint32_t vlen = 0u, rblen = 0u;
     const uint8_t *val = NULL;
     size_t used = 0u;
     int    fd = -1, rc = -1;
@@ -128,12 +129,17 @@ int ipc_forward(netd_ctx_t *g, const netd_addr_t *src, uint16_t cmd,
         return -1;
     }
 
-    reqlen = ipc_build_req(req, sizeof(req), cmd, body, blen, src,
+    /* 请求含 4MiB 业务体 + 外层多个 TLV，必须堆分配，避免栈溢出 */
+    req = (uint8_t *)malloc(Q_IPC_MAXMSG);
+    if (!req)
+        return -1;
+    reqlen = ipc_build_req(req, Q_IPC_MAXMSG, cmd, body, blen, src,
                            chanid, userid, reqid, token);
 
     if (q_ipc_connect(g_cfg.ipc_path, &fd) != 0)
     {
         QLOG_WARN(g->log, "连接 bizd 失败: %s", g_cfg.ipc_path);
+        free(req);
         return -1;
     }
 
@@ -167,7 +173,7 @@ int ipc_forward(netd_ctx_t *g, const netd_addr_t *src, uint16_t cmd,
     }
 
     /* 解析响应 TLV：RESULT / BODY / TOKEN */
-    while (off < rsplen)
+    while (off + Q_CODEC_TLV_HDR_LEN <= rsplen)
     {
         if (q_codec_tlv_decode(rsp + off, rsplen - off, &tag, &val, &vlen, &used) != 0)
             break;
@@ -214,5 +220,7 @@ out:
         q_ipc_close(fd, NULL);
     if (rsp)
         free(rsp);
+    if (req)
+        free(req);
     return rc;
 }

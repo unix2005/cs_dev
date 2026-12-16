@@ -122,6 +122,11 @@ TMPDIR_WIN="$(cd "$TMPROOT" && pwd -W 2>/dev/null || echo "$TMPROOT")"
 export TMP="$TMPDIR_WIN" TEMP="$TMPDIR_WIN" TMPDIR="$TMPDIR_WIN"
 LOGDIR="$TMPROOT"
 
+# libxml2.a 的 catalog.o 引用裸符号 stat64，llvm-mingw 需垫片转发（xcfg DLL 也要链）
+W_STAT64_SHIM_O="$TMPDIR_WIN/stat64_shim.o"
+"$CC_BIN" -O2 -c "$W_SHIM_DIR/stat64_shim.c" -o "$W_STAT64_SHIM_O" || {
+    echo "[libsrc-win] stat64 垫片编译失败" >&2; exit 1; }
+
 # ---------------------------------------------------------------- 编译参数
 # 说明：全部在命令行覆盖，Makefile.inc 的 Linux/macOS 分支不会生效。
 #  - _FORTIFY_SOURCE 显式置 0：MinGW/Clang 无 glibc fortify，置 0 避免误以为生效
@@ -160,14 +165,14 @@ dll_deps() {
         crypto)     echo "-L$W_OUT_LIB $CRY_LIBS" ;;
         reactor)    echo "-L$W_OUT_LIB -lpthread -lws2_32" ;;   # 唤醒管道用 send/recv
         common)     echo "-L$W_OUT_LIB -lpthread" ;;
-        xcfg)       echo "-L$W_OUT_LIB $XML_LIBS" ;;
+        xcfg)       echo "-L$W_OUT_LIB $XML_LIBS $SYS_LIBS $W_STAT64_SHIM_O" ;;
         codec)      echo "-L$W_OUT_LIB -lws2_32" ;;       # ntohl/ntohs 来自 ws2_32
         net)        echo "-L$W_OUT_LIB -lqutil -lqlog -lqmem -lqreactor $SYS_LIBS" ;;
         sec)        echo "-L$W_OUT_LIB -lqcrypto -lqrand -lqmem -lqutil -lqlog $CRY_LIBS -lbcrypt" ;;
         ipc)        echo "-L$W_OUT_LIB -lqutil -lqlog -lws2_32" ;;
         spa)        echo "-L$W_OUT_LIB -lqcrypto -lqrand -lqmem -lqutil -lqlog $CRY_LIBS -lws2_32 -lbcrypt" ;;
         chan)       echo "-L$W_OUT_LIB -lbcrypt -lqsec -lqcodec -lqnet -lqcrypto -lqrand -lqreactor -lqutil -lqmem -lqlog $SYS_LIBS $CRY_LIBS" ;;
-        clientcomm) echo "-L$W_OUT_LIB -lbcrypt -lqchan -lqsec -lqcodec -lqnet -lqcrypto -lqrand -lqreactor -lqutil -lqmem -lqlog $SYS_LIBS $CRY_LIBS" ;;
+        clientcomm) echo "-L$W_OUT_LIB -lbcrypt -lqchan -lqspa -lqsec -lqcodec -lqnet -lqcrypto -lqrand -lqreactor -lqutil -lqmem -lqlog -lqxcfg $XML_LIBS $SYS_LIBS $CRY_LIBS" ;;
         *)          echo "-L$W_OUT_LIB" ;;
     esac
 }

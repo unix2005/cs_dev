@@ -11,6 +11,8 @@ int q_chan_send(q_chan_t *c, const uint8_t *plain, size_t plen, uint16_t cmd, ui
 {
     if (!c || !c->established || !out || !outlen)
         return -1;
+    if (plen > Q_CODEC_BODY_MAX || plen > 0xFFFFFFFFu)
+        return -1;
     if (outcap < (size_t)Q_CODEC_HDR_MIN + plen + Q_CHAN_TAG_LEN)
         return -1;
 

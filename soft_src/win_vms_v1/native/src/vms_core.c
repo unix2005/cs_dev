@@ -1271,13 +1271,14 @@ int32_t VMS_CALL vms_login_with_config(vms_context* ctx, const vms_client_conf* 
 #define VMS_BIZ_RESP_MAX  8192u
 
 /* 在明文响应 TLV 里找指定 tag（返回 val 指针与长度；未找到返回 NULL） */
-static const uint8_t* vms_tlv_find(const uint8_t* buf, size_t len, uint16_t tag, uint16_t* out_len)
+static const uint8_t* vms_tlv_find(const uint8_t* buf, size_t len, uint16_t tag, uint32_t* out_len)
 {
     size_t off = 0u;
 
-    while (off < len)
+    while (off + Q_CODEC_TLV_HDR_LEN <= len)
     {
-        uint16_t t = 0u, vlen = 0u;
+        uint16_t t = 0u;
+        uint32_t vlen = 0u;
         const uint8_t* val = NULL;
         size_t used = 0u;
 
@@ -1351,7 +1352,7 @@ static int32_t vms_fetch_stats(struct vms_context* ctx)
 {
     uint8_t  resp[VMS_BIZ_RESP_MAX];
     size_t   rlen = 0u;
-    uint16_t blen = 0u;
+    uint32_t blen = 0u;
     const uint8_t* body;
     char     json[VMS_BIZ_RESP_MAX];
     int      rc;
@@ -1399,8 +1400,8 @@ static int32_t vms_fetch_stats(struct vms_context* ctx)
  * 不做任何业务聚合（聚合是下游微服务的事）。
  */
 
-/* 单帧 BIZ 响应上限：TLV val 上限 60000（Q_IPC_TLV_MAX）+ RESULT TLV 余量 */
-#define VMS_BIZ_BUF_MAX   (60000u + 256u)
+/* 单帧 BIZ 响应上限：TLV val 上限 Q_IPC_TLV_MAX(4MiB) + RESULT/TOKEN 余量 */
+#define VMS_BIZ_BUF_MAX   VMS_BIZ_RESP_CAP
 
 /* 一次业务响应 JSON 的打开结果：root 持有所有权，data/items 是借用指针 */
 typedef struct
@@ -1514,7 +1515,7 @@ static char *vms_biz_call(struct vms_context *ctx, const char *biz_type,
 {
     uint8_t      *resp;
     size_t        rlen = 0u;
-    uint16_t      blen = 0u;
+    uint32_t      blen = 0u;
     const uint8_t *body;
     char         *json;
     int           rc;
@@ -1745,8 +1746,8 @@ static int32_t vms_fetch_vehicles(struct vms_context *ctx, const vms_query *q,
     offset = q ? q->offset : 0u;
     limit  = (q && q->limit) ? q->limit : (uint32_t)(cap ? cap : 50u);
     if (limit == 0u)  limit = 50u;
-    /* 单页上限 100：服务端与本机都有同样的约束（一条车辆 JSON 约 480B，
-       超过 100 条会撞上 Q_IPC_TLV_MAX=60000，响应被截断成非法 JSON）。 */
+    /* 单页上限 100：与 biz 服务默认 page_limit_max 保持业务策略一致。
+       TLV 上限已扩至 4MiB，不再因 60000B 上限导致响应被截断。 */
     if (limit > 100u) limit = 100u;
 
     param = vms_build_veh_param(ctx, q);

@@ -19,6 +19,8 @@ int q_chan_receive(q_chan_t *c, q_fd_t fd, uint8_t *plain, size_t plaincap, size
         return -1;
     if (h.hdr_len != Q_CODEC_HDR_MIN)
         return -1;
+    if (h.body_len > Q_CODEC_BODY_MAX)
+        return -1;
     size_t need = (size_t)h.hdr_len + (size_t)h.body_len + Q_CHAN_TAG_LEN;
 
     uint8_t *buf = malloc(need);

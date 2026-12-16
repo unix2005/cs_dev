@@ -39,7 +39,10 @@
 #define BIZ_SOCK_CLOSE  close
 #endif
 
-#define BIZ_HTTP_BODY_MAX   (1024u * 1024u)
+/* 原始 HTTP 响应读取上限：与 IPC/下游帧上限对齐（4MiB+余量），
+   最终业务 JSON 仍须 <= Q_IPC_TLV_MAX - 余量（见下方 413 守卫）。 */
+#define BIZ_HTTP_BODY_MAX   Q_IPC_MAXMSG
+#define BIZ_HTTP_PAYLOAD_MAX (Q_IPC_TLV_MAX - 4096u)
 #define BIZ_ALLOW_TOKEN_MAX 256u
 
 typedef struct
@@ -270,7 +273,10 @@ static char *conn_recv_all(biz_http_conn_t *c, size_t *out_len)
         {
             size_t ncap = cap * 2u;
             char *nb;
-            if (ncap > BIZ_HTTP_BODY_MAX) break;
+            if (ncap > BIZ_HTTP_BODY_MAX)
+                ncap = BIZ_HTTP_BODY_MAX;
+            if (ncap <= cap)
+                break;
             nb = (char *)realloc(buf, ncap);
             if (!nb) break;
             buf = nb;
@@ -519,9 +525,9 @@ cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg)
         payload = chunk;
     }
 
-    /* bizd 的 BODY TLV 上限 60000B、下游 biz 帧上限 65536B。
+    /* bizd 的 BODY TLV 上限 4MiB（Q_IPC_TLV_MAX），biz 帧上限 4MiB+余量。
        超限时明确报错，让客户端缩小查询范围，绝不静默截断 JSON。 */
-    if (payload_len > 60000u)
+    if (payload_len > BIZ_HTTP_PAYLOAD_MAX)
     {
         parsed = build_error(413, "gateway response exceeds biz TLV limit; narrow the query");
         goto done;

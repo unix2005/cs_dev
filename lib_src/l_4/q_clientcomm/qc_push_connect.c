@@ -55,11 +55,11 @@ static int send_begin(qc_push_t *p)
                    resp, sizeof(resp), &rl, &cmd) != 0)
         return -1;
 
-    while (off < rl)
+    while (off + Q_CODEC_TLV_HDR_LEN <= rl)
     {
         uint16_t tag;
         const uint8_t *v;
-        uint16_t vlen;
+        uint32_t vlen;
         size_t used;
         if (q_codec_tlv_decode(resp + off, rl - off, &tag, &v, &vlen, &used) != 0)
             break;
@@ -81,7 +81,7 @@ static int replay_subs(qc_push_t *p)
     qc_mutex_lock(&p->lock);
     for (i = 0; i < p->nvid; i += Q_PUSH_SHARD_MAX)
     {
-        uint8_t body[Q_PUSH_SHARD_MAX * 48u + 64u];
+        uint8_t body[Q_PUSH_SHARD_MAX * (Q_CODEC_TLV_HDR_LEN + QC_PUSH_KEY_LEN) + 64u];
         size_t  blen = 0;
         uint32_t cnt = (p->nvid - i < Q_PUSH_SHARD_MAX) ? (p->nvid - i)
                                                         : Q_PUSH_SHARD_MAX;

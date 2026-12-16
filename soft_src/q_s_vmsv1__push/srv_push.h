@@ -10,7 +10,8 @@
  *                   C→S（BEGIN/SUB_DELTA）与 S→C（TRAJ/ALARM）在同一条 UDS 上双向流动。
  *
  *       wire 契约（与 netd 的 srv_netd.h / netd_ipc.c 一致，勿漂移）：
- *       - 传输：Unix Socket；分帧 [4 字节大端长度][TLV 序列]。
+ *       - 传输：Unix Socket；分帧 [4 字节大端长度][TLV 序列]；
+ *               TLV 布局 tag(2,网络序)+len(4,网络序,uint32)+val(len)。
  *       - netd_B -> pushd（请求）：
  *           BEGIN     : TLV(CMD=0x0050) + TLV(SRCIP) + TLV(CHANID) + TLV(USERID)
  *                       + TLV(TOKEN)? + TLV(USERNAME)?
@@ -63,7 +64,7 @@ extern "C" {
 #define PUSH_POLL_MS_DEF     200
 #define PUSH_IO_TIMEOUT_SEC  10      /* 收发超时：防异常对端长期占用 worker */
 #define PUSH_SND_TIMEOUT_SEC 5       /* 模拟线程发送超时：UI 不读时 5s 判死，防整链停滞 */
-#define PUSH_MAXMSG          65536
+#define PUSH_MAXMSG          Q_IPC_MAXMSG   /* 与 netd_B 推送帧上限对齐（4MiB+余量） */
 #define PUSH_LENPFX          4
 #define PUSH_TOKEN_LEN       32      /* token 明文字节数；hex 后 64 字符 */
 

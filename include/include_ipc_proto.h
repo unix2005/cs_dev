@@ -10,7 +10,7 @@
  *
  * 分帧（Unix Socket 侧与下游 TCP 侧一致）：
  *     [4 字节大端长度][负载]     长度字段不含前缀本身，单位为字节
- * 负载：TLV 序列，单条 TLV 布局 tag(2,网络序) + len(2,网络序) + val(len)
+ * 负载：TLV 序列，单条 TLV 布局 tag(2,网络序) + len(4,网络序,uint32) + val(len)
  *
  * 下游微服务（另一项目）采用 JSON 信封，字段见下方「JSON 包格式」注释。
  */
@@ -20,9 +20,9 @@
 #include <stdint.h>
 
 /* ===================== 分帧 ===================== */
-#define Q_IPC_LENPFX   4u                  /* 长度前缀字节数 */
-#define Q_IPC_MAXMSG   (256u * 1024u)      /* 单条消息负载上限 */
-#define Q_IPC_TLV_MAX  60000u              /* 单条 TLV val 上限（len 为 uint16） */
+#define Q_IPC_LENPFX   4u                          /* 长度前缀字节数 */
+#define Q_IPC_TLV_MAX  (4u * 1024u * 1024u)        /* 单条 TLV val 上限（4MiB，len 为 uint32） */
+#define Q_IPC_MAXMSG   (Q_IPC_TLV_MAX + 64u * 1024u) /* 单条消息负载上限（含外层 TLV 余量） */
 
 /* ===================== 外层 TLV tag（netd <-> bizd） ===================== */
 #define Q_IPC_T_CMD     0x0001u  /* 业务指令字   val: uint16 网络序 */
@@ -96,9 +96,9 @@
  *   Q_IPC_T_PUSH_PLATE   : UTF-8 文本（车牌）
  *
  * 推送【不分页】（2026-10-23 裁定）：轨迹/报警都是按车辆逐条事件驱动下发，单帧几十字节，
- * 不存在"一页 N 条"。唯一受 Q_IPC_TLV_MAX(60000) 约束的是 C→S 的大订阅集合：
- * 此时用【分片 delta】—— 一次大 ADD/REMOVE 拆成多帧 PUSH_SUB_DELTA（每帧 <= 500 个 ID），
- * 服务端逐帧合并；分片是同一语义的增量续传，没有 page 序号，与分页查询本质不同。 */
+ * 不存在"一页 N 条"。C→S 的大订阅集合仍按【分片 delta】发送：
+ * 一次大 ADD/REMOVE 拆成多帧 PUSH_SUB_DELTA（每帧 <= 500 个 ID），服务端逐帧合并；
+ * 分片是同一语义的增量续传，没有 page 序号，与分页查询本质不同。 */
 #define Q_IPC_T_PUSH_OP     0x0301u  /* 订阅操作：1B（1=ADD / 2=REMOVE） */
 #define Q_IPC_T_PUSH_VID    0x0302u  /* 车辆 ID（UTF-8 文本；SUB_DELTA 可多次出现） */
 #define Q_IPC_T_PUSH_LON    0x0303u  /* 经度：double 位型大端 8B */
@@ -128,7 +128,7 @@
 #define Q_PUSH_ALARM_GNSS_LOST 0x0010u  /* GNSS 失锁 */
 
 /* 单帧 PUSH_SUB_DELTA 最多携带的车辆 ID 数（分片阈值）。
-   500 x (4+2+40) ≈ 23KB，留足 Q_IPC_TLV_MAX(60000) 余量（netd 还要包外层 TLV）。 */
+   500 x (6+2+40) ≈ 24KB，远小于 Q_IPC_TLV_MAX(4MiB)，netd 还要包外层 TLV。 */
 #define Q_PUSH_SHARD_MAX 500u
 
 /* ===================== 口令派生参数（方案A：服务端下发 salt，客户端本地派生） =====================
@@ -169,7 +169,7 @@
  * 约定：
  *   - 所有整数字段在网络上传输时统一用【大端】；JSON 中数值字段保持十进制数字。
  *   - 二进制字段（token / user_id / device_id / channel_id）在 JSON 中用【小写 hex 字符串】表示。
- *   - 单包负载上限 256KB；超限直接断连。
+ *   - 单包负载上限见 Q_IPC_MAXMSG（约 4MiB+64KiB）；超限直接断连。
  *   - 未知 cmd / 非法 TLV -> RESULT=BADREQ 并断连。
  */
 
