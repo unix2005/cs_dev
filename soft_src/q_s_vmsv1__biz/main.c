@@ -7,11 +7,12 @@
  * 用法：
  *   q_service_biz [-p <端口>] [--total N] [--online N] [--offline N]
  *                 [--excluded N] [--alarm N] [--vtotal N] [--vonline N] [--page-max N]
- *                 [--dict-gateway <http://host:port>] [--no-token]
+ *                 [--http-gateway <http(s)://host:port>] [--http-allow-prefix <p1,p2>]
+ *                 [--http-timeout N] [--no-tls-verify] [--no-token]
  *                 [-l <日志文件>] [-L <日志级别>] [-h]
  *   默认: 端口=9003，统计基线=34554/10846/23708/0/46343，车辆桩 34554 台 / 在线 10846 台
- *         dict 网关=http://127.0.0.1:8080（nginx，对外映射 /api/dict）
- *   优先级: 命令行 > 环境(BIZ_PORT/BIZ_DICT_GATEWAY/...) > 内置默认
+ *         HTTP 网关=http://127.0.0.1:8080，路径白名单=/api/dict
+ *   优先级: 命令行 > 环境(BIZ_HTTP_*，兼容旧 BIZ_DICT_*) > 内置默认
  */
 #include "srv_biz.h"
 
@@ -23,13 +24,16 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "用法: %s [-p <端口>] [--total N] [--online N] [--offline N]\n"
             "       [--excluded N] [--alarm N] [--vtotal N] [--vonline N] [--page-max N]\n"
-            "       [--dict-gateway <http://host:port>] [--no-token] [-l <日志>] [-L <级别>] [-h]\n",
+            "       [--http-gateway <http(s)://host:port>] [--http-allow-prefix <p1,p2>]\n"
+            "       [--http-timeout N] [--no-tls-verify] [--no-token] [-l <日志>] [-L <级别>] [-h]\n",
             argv0);
     fprintf(stderr, "  默认: 端口=%d 总数=%u 在线=%u 报警=%u 车辆桩=%u/%u 单页上限=%u\n",
             BIZ_PORT_DEF, BIZ_TOTAL_DEF, BIZ_ONLINE_DEF, BIZ_ALARM_UNHANDLED_DEF,
             BIZ_VTOTAL_DEF, BIZ_VONLINE_DEF, BIZ_PAGE_LIMIT_MAX);
-    fprintf(stderr, "  默认 dict 网关: %s（BIZ_DICT_GATEWAY 可覆盖）\n", BIZ_DICT_GATEWAY_DEF);
-    fprintf(stderr, "  优先级: 命令行 > 环境(BIZ_PORT/BIZ_TOTAL/.../BIZ_NO_TOKEN) > 内置默认\n");
+    fprintf(stderr, "  默认 HTTP 网关: %s，路径白名单: %s\n",
+            BIZ_HTTP_GATEWAY_DEF, BIZ_HTTP_ALLOW_PREFIX_DEF);
+    fprintf(stderr, "  环境变量: BIZ_HTTP_GATEWAY / BIZ_HTTP_ALLOW_PREFIX / BIZ_HTTP_TIMEOUT / BIZ_HTTP_TLS_VERIFY\n");
+    fprintf(stderr, "  优先级: 命令行 > 环境 > 内置默认\n");
 }
 
 void biz_cfg_defaults(void)
@@ -50,9 +54,11 @@ void biz_cfg_defaults(void)
     g_bcfg.vehicle_online  = BIZ_VONLINE_DEF;
     g_bcfg.page_limit_max  = BIZ_PAGE_LIMIT_MAX;
     g_bcfg.require_token   = 1;
-    /* dict 透传：biz -> nginx -> dict-service */
-    (void)snprintf(g_bcfg.dict_gateway, sizeof(g_bcfg.dict_gateway), "%s", BIZ_DICT_GATEWAY_DEF);
-    g_bcfg.dict_timeout_sec = BIZ_DICT_TIMEOUT_DEF;
+    /* 通用 HTTP/HTTPS 网关透传 */
+    (void)snprintf(g_bcfg.http_gateway, sizeof(g_bcfg.http_gateway), "%s", BIZ_HTTP_GATEWAY_DEF);
+    g_bcfg.http_timeout_sec = BIZ_HTTP_TIMEOUT_DEF;
+    (void)snprintf(g_bcfg.http_allow_prefix, sizeof(g_bcfg.http_allow_prefix), "%s", BIZ_HTTP_ALLOW_PREFIX_DEF);
+    g_bcfg.http_tls_verify = 1;
     g_bcfg.log_level       = (int)Q_LOG_INFO;
     g_bcfg.log_console     = 1;
     g_bcfg.log_max_size    = 10u * 1024u * 1024u;
@@ -76,9 +82,18 @@ static void apply_env(void)
     if (getenv("BIZ_VTOTAL"))    g_bcfg.vehicle_total   = (uint32_t)env_u32("BIZ_VTOTAL", BIZ_VTOTAL_DEF);
     if (getenv("BIZ_VONLINE"))   g_bcfg.vehicle_online  = (uint32_t)env_u32("BIZ_VONLINE", BIZ_VONLINE_DEF);
     if (getenv("BIZ_PAGE_MAX"))  g_bcfg.page_limit_max  = (uint32_t)env_u32("BIZ_PAGE_MAX", BIZ_PAGE_LIMIT_MAX);
-    if (getenv("BIZ_DICT_GATEWAY"))
-        (void)snprintf(g_bcfg.dict_gateway, sizeof(g_bcfg.dict_gateway), "%s", getenv("BIZ_DICT_GATEWAY"));
-    if (getenv("BIZ_DICT_TIMEOUT")) g_bcfg.dict_timeout_sec = (int)env_u32("BIZ_DICT_TIMEOUT", BIZ_DICT_TIMEOUT_DEF);
+    if (getenv("BIZ_HTTP_GATEWAY"))
+        (void)snprintf(g_bcfg.http_gateway, sizeof(g_bcfg.http_gateway), "%s", getenv("BIZ_HTTP_GATEWAY"));
+    else if (getenv("BIZ_DICT_GATEWAY"))   /* 兼容旧配置名 */
+        (void)snprintf(g_bcfg.http_gateway, sizeof(g_bcfg.http_gateway), "%s", getenv("BIZ_DICT_GATEWAY"));
+    if (getenv("BIZ_HTTP_TIMEOUT"))
+        g_bcfg.http_timeout_sec = (int)env_u32("BIZ_HTTP_TIMEOUT", BIZ_HTTP_TIMEOUT_DEF);
+    else if (getenv("BIZ_DICT_TIMEOUT"))
+        g_bcfg.http_timeout_sec = (int)env_u32("BIZ_DICT_TIMEOUT", BIZ_HTTP_TIMEOUT_DEF);
+    if (getenv("BIZ_HTTP_ALLOW_PREFIX"))
+        (void)snprintf(g_bcfg.http_allow_prefix, sizeof(g_bcfg.http_allow_prefix), "%s", getenv("BIZ_HTTP_ALLOW_PREFIX"));
+    if (getenv("BIZ_HTTP_TLS_VERIFY"))
+        g_bcfg.http_tls_verify = env_u32("BIZ_HTTP_TLS_VERIFY", 1u) != 0u;
     if (getenv("BIZ_NO_TOKEN"))  g_bcfg.require_token   = 0;
 }
 
@@ -115,8 +130,15 @@ int main(int argc, char *argv[])
             g_bcfg.vehicle_online = (uint32_t)strtoul(argv[++i], NULL, 10);
         else if (strcmp(argv[i], "--page-max") == 0 && i + 1 < argc)
             g_bcfg.page_limit_max = (uint32_t)strtoul(argv[++i], NULL, 10);
-        else if (strcmp(argv[i], "--dict-gateway") == 0 && i + 1 < argc)
-            (void)snprintf(g_bcfg.dict_gateway, sizeof(g_bcfg.dict_gateway), "%s", argv[++i]);
+        else if ((strcmp(argv[i], "--http-gateway") == 0 ||
+                  strcmp(argv[i], "--dict-gateway") == 0) && i + 1 < argc)
+            (void)snprintf(g_bcfg.http_gateway, sizeof(g_bcfg.http_gateway), "%s", argv[++i]);
+        else if (strcmp(argv[i], "--http-allow-prefix") == 0 && i + 1 < argc)
+            (void)snprintf(g_bcfg.http_allow_prefix, sizeof(g_bcfg.http_allow_prefix), "%s", argv[++i]);
+        else if (strcmp(argv[i], "--http-timeout") == 0 && i + 1 < argc)
+            g_bcfg.http_timeout_sec = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--no-tls-verify") == 0)
+            g_bcfg.http_tls_verify = 0;
         else if (strcmp(argv[i], "--no-token") == 0)
             g_bcfg.require_token = 0;
         else if (strcmp(argv[i], "-l") == 0 && i + 1 < argc)
@@ -145,11 +167,12 @@ int main(int argc, char *argv[])
     if (daemon_install_signal_handlers() != 0)
         QLOG_WARN(g_biz.log, "信号处理器安装失败（将无法优雅退出）");
 
-    QLOG_INFO(g_biz.log, "biz 启动 (pid=%d, port=%d, workers=%d, 统计 %u/%u/%u, 报警 %u, 车辆桩 %u/%u, 单页上限 %u, 校验token=%d, dict网关=%s)",
+    QLOG_INFO(g_biz.log, "biz 启动 (pid=%d, port=%d, workers=%d, 统计 %u/%u/%u, 报警 %u, 车辆桩 %u/%u, 单页上限 %u, 校验token=%d, HTTP网关=%s, 路径白名单=%s, TLS校验=%d)",
               (int)getpid(), g_bcfg.port, g_bcfg.nworkers,
               g_bcfg.total, g_bcfg.online, g_bcfg.offline,
               g_bcfg.alarm_unhandled, g_bcfg.vehicle_total, g_bcfg.vehicle_online,
-              g_bcfg.page_limit_max, g_bcfg.require_token, g_bcfg.dict_gateway);
+              g_bcfg.page_limit_max, g_bcfg.require_token,
+              g_bcfg.http_gateway, g_bcfg.http_allow_prefix, g_bcfg.http_tls_verify);
 
     g_biz.reactor = q_reactor_create();
     if (!g_biz.reactor) { QLOG_FATAL(g_biz.log, "reactor 创建失败"); goto out_log; }

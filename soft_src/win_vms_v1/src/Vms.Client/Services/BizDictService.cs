@@ -16,7 +16,8 @@ namespace Vms.Client.Services;
 /// </summary>
 internal sealed class BizDictService : IDictService
 {
-    private const string BizType = "dict";
+    /// <summary>biz 服务子类型：通用网关用 "http"；"dict" 是旧版服务兼容别名。</summary>
+    private readonly string _bizType;
 
     private static readonly JsonSerializerOptions ParamOptions = new()
     {
@@ -31,7 +32,11 @@ internal sealed class BizDictService : IDictService
 
     private readonly IBizTransport _transport;
 
-    public BizDictService(IBizTransport transport) => _transport = transport;
+    public BizDictService(IBizTransport transport, string bizType)
+    {
+        _transport = transport;
+        _bizType = string.IsNullOrWhiteSpace(bizType) ? "http" : bizType.Trim();
+    }
 
     /// <summary>仅用于界面展示；真正的网关地址由 biz 服务端持有。</summary>
     public string BaseUrl => "biz 服务 → nginx 网关（网关地址由 biz 服务端配置）";
@@ -70,7 +75,7 @@ internal sealed class BizDictService : IDictService
         string response;
         try
         {
-            response = await _transport.CallAsync(BizType, param, ct);
+            response = await _transport.CallAsync(_bizType, param, ct);
         }
         catch (Exception ex) when (ex is not DictServiceException)
         {

@@ -1,22 +1,27 @@
 /**
- * @file biz_dict.c
- * @brief biz 服务的 dict 透传：bizd JSON -> HTTP/1.1 -> nginx(/api/dict) -> dict-service
+ * @file biz_http_proxy.c
+ * @brief biz 服务通用网关适配器：bizd JSON -> HTTP/1.1 或 HTTPS -> 后端服务网关
  *
- * 设计要点：
- *   1. 客户端只传【相对路径】，网关地址固定在 biz 服务端（BIZ_DICT_GATEWAY），
- *      不让客户端把任意 URL 塞进来（SSRF 防线）。
- *   2. method 白名单 + path 前缀/字符校验，防止请求走私。
- *   3. 返回 dict-service 的原始信封 {"code":..,"data":..}，
- *      上层 biz_handler 原样塞进 data，客户端用同一套信封解析器解包。
- *   4. 不依赖 curl / libhttp：就是一个带超时的阻塞 socket，连接用完即关。
+ * 与旧的 dict 专用透传相比：
+ *   - 不再写死 /api/dict：路径前缀由 g_bcfg.http_allow_prefix 白名单控制；
+ *   - 同时支持 http:// 与 https://（TLS 用 Tongsuo/libssl，证书链 + 主机名校验）；
+ *   - 网关地址仍只来自服务端配置，客户端只能传相对路径（SSRF 防线）；
+ *   - 后端响应原样透传；非 JSON 响应包成 {"code":<http status>,"msg":..,"data":null}。
+ *
+ * bizd 协议不需要改动：method/path/body 都装在 BIZ_PARAM(0x0202) 的 JSON 文本里。
  */
-#include "biz_dict.h"
+#include "biz_http_proxy.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -24,8 +29,10 @@
 #define BIZ_SOCK_CLOSE  closesocket
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -33,7 +40,14 @@
 #endif
 
 #define DICT_HTTP_MAX       (1024u * 1024u)
-#define DICT_REQ_HEAD_MAX   4096u
+#define DICT_TOKEN_MAX      256u
+
+typedef struct
+{
+    int     fd;
+    SSL    *ssl;
+    int     use_tls;
+} biz_http_conn_t;
 
 /* ------------------------------ 小工具 ------------------------------ */
 
@@ -78,16 +92,17 @@ static const char *ci_find(const char *hay, size_t n, const char *needle)
     return NULL;
 }
 
-/* http://host[:port] —— 只支持 http；网关在本机/内网，https 由 nginx 外侧终结。 */
-static int parse_gateway(const char *url, char *host, size_t hostcap, int *port)
+/* http://host[:port] 或 https://host[:port]；端口缺省 80/443。 */
+static int parse_gateway(const char *url, char *host, size_t hostcap, int *port, int *use_tls)
 {
     const char *p = url;
     const char *s;
     size_t n;
 
     if (!p || !*p) return -1;
-    if (strncmp(p, "http://", 7) == 0) p += 7;
-    else if (strncmp(p, "https://", 8) == 0) return -2;
+    if (strncmp(p, "http://", 7) == 0)       { p += 7; *use_tls = 0; *port = 80; }
+    else if (strncmp(p, "https://", 8) == 0) { p += 8; *use_tls = 1; *port = 443; }
+    else return -2;   /* 只允许显式 scheme，避免误把 host 当 URL */
     if (!*p) return -1;
 
     s = p;
@@ -97,7 +112,6 @@ static int parse_gateway(const char *url, char *host, size_t hostcap, int *port)
     memcpy(host, s, n);
     host[n] = '\0';
 
-    *port = 80;
     if (*p == ':')
     {
         const char *ds = ++p;
@@ -115,12 +129,11 @@ static int parse_gateway(const char *url, char *host, size_t hostcap, int *port)
     return 0;
 }
 
-/* 拒绝控制字符、反斜杠、空串、.. 点段；只要 /api/dict 前缀。 */
+/* 拒绝控制字符、反斜杠、空串、.. 点段；必须是绝对路径。 */
 static int safe_path(const char *path)
 {
     const char *p;
-    if (!path || strncmp(path, "/api/dict", 9) != 0) return 0;
-    if (path[9] != '\0' && path[9] != '/') return 0;
+    if (!path || path[0] != '/') return 0;
     for (p = path; *p; p++)
     {
         unsigned char c = (unsigned char)*p;
@@ -128,6 +141,39 @@ static int safe_path(const char *path)
         if (c == '.' && p[1] == '.') return 0;
     }
     return 1;
+}
+
+/* 前缀白名单：逗号/分号分隔，如 "/api/dict,/api/vehicle"。 */
+static int path_allowed(const char *path, const char *allowlist)
+{
+    char token[DICT_TOKEN_MAX];
+    const char *p = allowlist;
+
+    if (!allowlist || !*allowlist) return 0;
+    while (*p)
+    {
+        const char *s = p;
+        size_t n, a, b;
+
+        while (*p && *p != ',' && *p != ';') p++;
+        n = (size_t)(p - s);
+        while (*p == ',' || *p == ';') p++;
+        if (n == 0u || n >= sizeof(token)) continue;
+
+        memcpy(token, s, n);
+        token[n] = '\0';
+        a = 0u;
+        while (a < n && isspace((unsigned char)token[a])) a++;
+        b = n;
+        while (b > a && isspace((unsigned char)token[b - 1u])) b--;
+        n = b - a;
+        if (n == 0u) continue;
+
+        if (strncmp(path, token + a, n) == 0 &&
+            (path[n] == '\0' || path[n] == '/' || path[n] == '?'))
+            return 1;
+    }
+    return 0;
 }
 
 static int send_all(int fd, const char *buf, size_t len)
@@ -142,7 +188,76 @@ static int send_all(int fd, const char *buf, size_t len)
     return 0;
 }
 
-static char *recv_all(int fd, size_t *out_len)
+#ifndef _WIN32
+/* connect 超时：8 个 worker 不能被一个无响应的网关挂死。 */
+static int connect_timeout(int fd, const struct sockaddr *sa, socklen_t salen, int sec)
+{
+    int flags = fcntl(fd, F_GETFL, 0);
+    int rc, err = 0;
+    socklen_t elen = (socklen_t)sizeof(err);
+    struct timeval tv;
+    fd_set wset;
+
+    if (flags < 0) return -1;
+    (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    rc = connect(fd, sa, salen);
+    if (rc < 0 && errno == EINPROGRESS)
+    {
+        FD_ZERO(&wset);
+        FD_SET(fd, &wset);
+        tv.tv_sec = sec > 0 ? sec : 5;
+        tv.tv_usec = 0;
+        rc = select(fd + 1, NULL, &wset, NULL, &tv);
+        if (rc > 0)
+            (void)getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen);
+        else
+        {
+            (void)fcntl(fd, F_SETFL, flags);
+            return -1;
+        }
+    }
+    (void)fcntl(fd, F_SETFL, flags);
+    if (err != 0) { errno = err; return -1; }
+    return rc;
+}
+#else
+#define connect_timeout(fd, sa, salen, sec)  connect((fd), (sa), (salen))
+#endif
+
+static pthread_mutex_t g_ssl_mu = PTHREAD_MUTEX_INITIALIZER;
+static SSL_CTX        *g_ssl_ctx = NULL;
+
+static SSL_CTX *get_ssl_ctx(int verify)
+{
+    (void)pthread_mutex_lock(&g_ssl_mu);
+    if (!g_ssl_ctx)
+    {
+        g_ssl_ctx = SSL_CTX_new(TLS_client_method());
+        if (g_ssl_ctx)
+        {
+            SSL_CTX_set_default_verify_paths(g_ssl_ctx);
+            SSL_CTX_set_verify(g_ssl_ctx,
+                               verify ? SSL_VERIFY_PEER : SSL_VERIFY_NONE, NULL);
+        }
+    }
+    (void)pthread_mutex_unlock(&g_ssl_mu);
+    return g_ssl_ctx;
+}
+
+static int conn_send(biz_http_conn_t *c, const char *buf, size_t len)
+{
+    if (!c->ssl) return send_all(c->fd, buf, len);
+    while (len > 0u)
+    {
+        int n = SSL_write(c->ssl, buf, (int)len);
+        if (n <= 0) return -1;
+        buf += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+static char *conn_recv_all(biz_http_conn_t *c, size_t *out_len)
 {
     size_t cap = 8192u, len = 0u;
     char *buf = (char *)malloc(cap);
@@ -161,9 +276,24 @@ static char *recv_all(int fd, size_t *out_len)
             buf = nb;
             cap = ncap;
         }
-        n = recv(fd, buf + len, (int)(cap - len - 1u), 0);
-        if (n == 0) break;          /* Connection: close → 对端结束即读满 */
-        if (n < 0) { free(buf); return NULL; }
+        if (c->ssl)
+        {
+            n = SSL_read(c->ssl, buf + len, (int)(cap - len - 1u));
+            if (n == 0) break;
+            if (n < 0)
+            {
+                int e = SSL_get_error(c->ssl, n);
+                if (e == SSL_ERROR_WANT_READ || e == SSL_ERROR_WANT_WRITE) continue;
+                free(buf);
+                return NULL;
+            }
+        }
+        else
+        {
+            n = recv(c->fd, buf + len, (int)(cap - len - 1u), 0);
+            if (n == 0) break;
+            if (n < 0) { free(buf); return NULL; }
+        }
         len += (size_t)n;
     }
     buf[len] = '\0';
@@ -186,13 +316,13 @@ static char *decode_chunked(const char *body, size_t len, size_t *out_len)
         if (line_end >= len) break;
 
         chunk = (size_t)strtoul(p, NULL, 16);
-        pos = line_end + 2u;                 /* 跳过 \r\n */
+        pos = line_end + 2u;
         if (chunk == 0u) break;
         if (chunk > len - pos) break;
         if (used + chunk >= cap) break;
         memcpy(out + used, body + pos, chunk);
         used += chunk;
-        pos += chunk + 2u;                   /* 跳过尾部 \r\n */
+        pos += chunk + 2u;
     }
     out[used] = '\0';
     *out_len = used;
@@ -204,14 +334,14 @@ static cJSON *build_error(int code, const char *msg)
     cJSON *root = cJSON_CreateObject();
     if (!root) return NULL;
     cJSON_AddNumberToObject(root, "code", (double)code);
-    cJSON_AddStringToObject(root, "msg", msg ? msg : "dict gateway error");
+    cJSON_AddStringToObject(root, "msg", msg ? msg : "gateway error");
     cJSON_AddItemToObject(root, "data", cJSON_CreateNull());
     return root;
 }
 
 /* ------------------------------ 主流程 ------------------------------ */
 
-cJSON *biz_dict_call(const cJSON *params, char **err_msg)
+cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg)
 {
     const cJSON *pj;
     cJSON *body_json = NULL;
@@ -220,10 +350,13 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
     char *chunk = NULL;
     cJSON *parsed = NULL;
     char hbuf[128];
-    int port = 80, fd = -1, status = 0, need_chunked = 0;
+    int port = 80, status = 0, need_chunked = 0;
     size_t bodylen = 0u, headlen = 0u, payload_len = 0u, request_len = 0u;
     struct addrinfo hints, *ai = NULL, *cur;
+    biz_http_conn_t conn;
 
+    memset(&conn, 0, sizeof(conn));
+    conn.fd = -1;
     if (err_msg) *err_msg = NULL;
     if (!params || !cJSON_IsObject(params))
     {
@@ -263,9 +396,10 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
         else { set_err(err_msg, "method not allowed: %s", m->valuestring); goto done; }
 
         path = p->valuestring;
-        if (!safe_path(path))
+        if (!safe_path(path)) { set_err(err_msg, "invalid path: %s", path); goto done; }
+        if (!path_allowed(path, g_bcfg.http_allow_prefix))
         {
-            set_err(err_msg, "path rejected: %s", path);
+            set_err(err_msg, "path not allowed by BIZ_HTTP_ALLOW_PREFIX: %s", path);
             goto done;
         }
         if (b && !cJSON_IsNull(b))
@@ -275,9 +409,9 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
         }
     }
 
-    if (parse_gateway(g_bcfg.dict_gateway, hbuf, sizeof(hbuf), &port) != 0)
+    if (parse_gateway(g_bcfg.http_gateway, hbuf, sizeof(hbuf), &port, &conn.use_tls) != 0)
     {
-        set_err(err_msg, "invalid BIZ_DICT_GATEWAY: %s", g_bcfg.dict_gateway);
+        set_err(err_msg, "invalid BIZ_HTTP_GATEWAY: %s", g_bcfg.http_gateway);
         goto done;
     }
     host = hbuf;
@@ -315,37 +449,56 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
     }
     for (cur = ai; cur; cur = cur->ai_next)
     {
-        fd = (int)socket(cur->ai_family, cur->ai_socktype, cur->ai_protocol);
-        if (fd < 0) continue;
-        if (connect(fd, cur->ai_addr, (int)cur->ai_addrlen) == 0) break;
-        BIZ_SOCK_CLOSE(fd);
-        fd = -1;
+        conn.fd = (int)socket(cur->ai_family, cur->ai_socktype, cur->ai_protocol);
+        if (conn.fd < 0) continue;
+        if (connect_timeout(conn.fd, cur->ai_addr, (socklen_t)cur->ai_addrlen,
+                            g_bcfg.http_timeout_sec) == 0) break;
+        BIZ_SOCK_CLOSE(conn.fd);
+        conn.fd = -1;
     }
-    if (fd < 0)
+    if (conn.fd < 0)
     {
         set_err(err_msg, "connect gateway failed: %s:%d", host, port);
         goto done;
     }
     {
         struct timeval tv;
-        tv.tv_sec = g_bcfg.dict_timeout_sec > 0 ? g_bcfg.dict_timeout_sec : 5;
+        tv.tv_sec = g_bcfg.http_timeout_sec > 0 ? g_bcfg.http_timeout_sec : 5;
         tv.tv_usec = 0;
-        (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
-        (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
+        (void)setsockopt(conn.fd, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tv, sizeof(tv));
+        (void)setsockopt(conn.fd, SOL_SOCKET, SO_SNDTIMEO, (const char *)&tv, sizeof(tv));
     }
-    if (send_all(fd, request, strlen(request)) != 0)
+
+    if (conn.use_tls)
+    {
+        SSL_CTX *ctx = get_ssl_ctx(g_bcfg.http_tls_verify);
+        if (!ctx) { set_err(err_msg, "TLS context init failed"); goto done; }
+        conn.ssl = SSL_new(ctx);
+        if (!conn.ssl) { set_err(err_msg, "SSL_new failed"); goto done; }
+        if (SSL_set_fd(conn.ssl, conn.fd) != 1 ||
+            SSL_set1_host(conn.ssl, host) != 1 ||
+            SSL_connect(conn.ssl) != 1)
+        {
+            unsigned long e = ERR_get_error();
+            char detail[256] = "";
+            if (e) ERR_error_string_n(e, detail, sizeof(detail));
+            set_err(err_msg, "TLS handshake failed: %s", detail[0] ? detail : "unknown");
+            goto done;
+        }
+    }
+
+    if (conn_send(&conn, request, strlen(request)) != 0)
     {
         set_err(err_msg, "send to gateway failed");
         goto done;
     }
-    all = recv_all(fd, &bodylen);
+    all = conn_recv_all(&conn, &bodylen);
     if (!all)
     {
         set_err(err_msg, "read gateway response failed");
         goto done;
     }
 
-    /* 状态行：HTTP/1.1 200 OK */
     {
         const char *sp = strchr(all, ' ');
         status = (sp && isdigit((unsigned char)sp[1])) ? atoi(sp + 1) : 502;
@@ -366,6 +519,14 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
         payload = chunk;
     }
 
+    /* bizd 的 BODY TLV 上限 60000B、下游 biz 帧上限 65536B。
+       超限时明确报错，让客户端缩小查询范围，绝不静默截断 JSON。 */
+    if (payload_len > 60000u)
+    {
+        parsed = build_error(413, "gateway response exceeds biz TLV limit; narrow the query");
+        goto done;
+    }
+
     parsed = cJSON_Parse(payload);
     if (!parsed || !cJSON_IsObject(parsed) || !cJSON_GetObjectItem(parsed, "code"))
     {
@@ -374,13 +535,14 @@ cJSON *biz_dict_call(const cJSON *params, char **err_msg)
         memcpy(preview, payload, n);
         preview[n] = '\0';
         cJSON_Delete(parsed);
-        parsed = build_error(status, preview[0] ? preview : "invalid dict-service response");
+        parsed = build_error(status, preview[0] ? preview : "invalid gateway response");
         if (!parsed) set_err(err_msg, "build error response failed");
-        goto done;   /* 非 JSON 也**照常返回**给客户端，让它显示具体错误 */
+        goto done;
     }
 
 done:
-    if (fd >= 0) BIZ_SOCK_CLOSE(fd);
+    if (conn.ssl) { (void)SSL_shutdown(conn.ssl); SSL_free(conn.ssl); }
+    if (conn.fd >= 0) BIZ_SOCK_CLOSE(conn.fd);
     if (ai) freeaddrinfo(ai);
     cJSON_Delete(body_json);
     free(body_text);

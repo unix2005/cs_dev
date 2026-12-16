@@ -68,11 +68,13 @@ extern "C" {
 #define BIZ_TYPE_STATS      "stats"
 #define BIZ_TYPE_COMPANIES  "companies"
 #define BIZ_TYPE_VEHICLES   "vehicles"
-#define BIZ_TYPE_DICT       "dict"      /* 透传到 nginx /api/dict（数据字典管理） */
+#define BIZ_TYPE_DICT       "dict"      /* 兼容旧客户端：等价 http + /api/dict */
+#define BIZ_TYPE_HTTP       "http"      /* 通用 HTTP/HTTPS 网关透传 */
 
-/* dict 透传默认网关：nginx 本机 8080；可由 BIZ_DICT_GATEWAY / --dict-gateway 覆盖 */
-#define BIZ_DICT_GATEWAY_DEF  "http://127.0.0.1:8080"
-#define BIZ_DICT_TIMEOUT_DEF  5
+/* 通用网关默认配置。网关地址只由服务端持有，客户端只能传相对路径。 */
+#define BIZ_HTTP_GATEWAY_DEF       "http://127.0.0.1:8080"
+#define BIZ_HTTP_TIMEOUT_DEF       5
+#define BIZ_HTTP_ALLOW_PREFIX_DEF  "/api/dict"
 
 /* ===================== M3：桩数据规模（不连库的替身） =====================
  * 真实部署时 d_org_info / d_vehicleinfo 由 DB 提供；此处用确定性算法按行号生成，
@@ -110,9 +112,11 @@ typedef struct
 
     int       require_token;   /* 1=校验 token 非全零（默认开；0=放行，便于裸协议调试） */
 
-    /* dict 透传：biz 服务 -> nginx 网关 -> dict-service */
-    char      dict_gateway[256];  /* 形如 http://127.0.0.1:8080，不带 /api/dict */
-    int       dict_timeout_sec;   /* 连接/读写超时 */
+    /* 通用 HTTP/HTTPS 网关透传：biz 服务 -> nginx -> qboot 服务网关 */
+    char      http_gateway[256];       /* http://host[:port] 或 https://host[:port] */
+    int       http_timeout_sec;        /* 连接 / 读写超时 */
+    char      http_allow_prefix[512];  /* 逗号或分号分隔的路径前缀白名单 */
+    int       http_tls_verify;         /* 1=校验证书链+主机名；0=跳过（仅自签调试） */
 
     char      log_file[256];   /* 空 = 仅控制台 */
     int       log_level;
@@ -172,9 +176,9 @@ typedef struct
 /* 解析 bizd JSON 信封 -> 生成响应 JSON（调用方 free）；解析失败返回 NULL */
 char *biz_handle(struct biz_ctx *g, const char *req_json, size_t req_len);
 
-/* ===================== dict 透传（biz_dict.c） ===================== */
-/* 返回 dict-service 原始信封 cJSON；失败返回 NULL，原因写入 *err_msg（调用方 free） */
-cJSON *biz_dict_call(const cJSON *params, char **err_msg);
+/* ===================== 通用网关透传（biz_http_proxy.c） ===================== */
+/* 返回后端原始信封 cJSON；失败返回 NULL，原因写入 *err_msg（调用方 free） */
+cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg);
 
 /* ===================== 桩数据（biz_stub.c） =====================
  * 只生成 [offset, offset+limit) 这一段，total 始终回"过滤后的总行数"

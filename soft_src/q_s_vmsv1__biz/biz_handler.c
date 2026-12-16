@@ -13,7 +13,7 @@
  *       见《win_vms_v1与后台交互调用方案.md》§4 与技术方案 §6.3。
  */
 #include "srv_biz.h"
-#include "biz_dict.h"
+#include "biz_http_proxy.h"
 
 /* 构造响应 JSON：{"ver":1,"id":..,"result":..,"message":..,"data":{..}}（调用方 free） */
 static char *build_rsp(const char *id, uint32_t result, const char *msg, cJSON *data)
@@ -287,21 +287,23 @@ static char *handle_biz_query(struct biz_ctx *g, const cJSON *root, const char *
         QLOG_INFO(g->log, "biz_query vehicles (id=%s)", id ? id : "");
         return handle_vehicles(g, params, id);
     }
-    if (strcmp(type, BIZ_TYPE_DICT) == 0)
+    if (strcmp(type, BIZ_TYPE_HTTP) == 0 || strcmp(type, BIZ_TYPE_DICT) == 0)
     {
         char  *err = NULL;
         cJSON *data;
         char  *rsp;
 
-        QLOG_INFO(g->log, "biz_query dict -> nginx %s (id=%s)", g_bcfg.dict_gateway, id ? id : "");
-        data = biz_dict_call(params, &err);
+        /* "dict" 是旧客户端的兼容别名，请求形状与通用 http 完全一致。 */
+        QLOG_INFO(g->log, "biz_query %s -> gateway %s (id=%s)",
+                  type, g_bcfg.http_gateway, id ? id : "");
+        data = biz_http_proxy_call(params, &err);
         if (!data)
         {
-            rsp = build_rsp(id, Q_IPC_R_INTERNAL, err ? err : "dict gateway failed", NULL);
+            rsp = build_rsp(id, Q_IPC_R_INTERNAL, err ? err : "gateway call failed", NULL);
             free(err);
             return rsp;
         }
-        /* data 是一个完整的 dict-service 信封 {"code":..,"data":..}；
+        /* data 是后端原始信封 {"code":..,"data":..}；
            原样放进 biz 响应的 data 域，让客户端复用同一套解包逻辑。 */
         rsp = build_rsp(id, Q_IPC_R_OK, "ok", data);
         free(err);
