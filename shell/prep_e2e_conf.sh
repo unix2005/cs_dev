@@ -130,6 +130,29 @@ cat > "$CONF_DIR/bizd_conf.xml" << EOF
 </config>
 EOF
 
+cat > "$CONF_DIR/biz_conf.xml" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<config>
+    <biz>
+        <port>${BIZ_PORT}</port>
+        <backlog>64</backlog>
+        <nworkers>8</nworkers>
+        <poll_timeout_ms>200</poll_timeout_ms>
+        <io_timeout_sec>10</io_timeout_sec>
+        <excluded>0</excluded>
+        <require_token>1</require_token>
+        <http_gateway>http://127.0.0.1:8080</http_gateway>
+        <http_timeout_sec>5</http_timeout_sec>
+        <http_allow_prefix>/api</http_allow_prefix>
+        <http_tls_verify>1</http_tls_verify>
+        <log_file></log_file>
+        <log_level>debug</log_level>
+        <log_console>1</log_console>
+        <log_max_size>10485760</log_max_size>
+    </biz>
+</config>
+EOF
+
 cat > "$CONF_DIR/knockd_conf.xml" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <config>
@@ -194,7 +217,7 @@ cat > "$CONF_DIR/knockd_push_conf.xml" << EOF
 </config>
 EOF
 
-printf '  netd_conf.xml  bizd_conf.xml  knockd_conf.xml  netd_push_conf.xml  knockd_push_conf.xml\n'
+printf '  netd_conf.xml  bizd_conf.xml  biz_conf.xml  knockd_conf.xml  netd_push_conf.xml  knockd_push_conf.xml\n'
 
 # --------------------------------------------------- 4. nftables 前置（可选）
 if [ "$DO_NFT" != "1" ]; then

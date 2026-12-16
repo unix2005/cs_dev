@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  biz 业务微服务配置文件（q_service_biz，bizd 的下游业务服务）
+  部署路径：/etc/gtkvms/biz_conf.xml
+  启动方式：q_service_biz -c /abs/path/biz_conf.xml
+  路径优先级：启动参数 -c  >  环境变量 GTKVMS_BIZ_CONF  >  默认值 /etc/gtkvms/biz_conf.xml
+
+  说明：
+  1. 本服务接收 bizd 经 TCP 转发的 JSON 信封（分帧 [4 字节大端长度][JSON]），
+     按 params.biz_type 返回业务数据（stats / companies / vehicles 桩数据，以及 http 通用服务调用）。
+  2. 全部运行期配置均在本文件内维护，不再使用命令行参数或 BIZ_* 环境变量覆盖；
+     修改配置后需重启 q_service_biz 生效。
+  3. 节点缺失时使用程序内置默认值；字符串值两侧不要加多余空格（会原样作为路径/URL 使用）。
+  4. XML 注释不会被配置解析器读取，可放心保留。
+-->
+<config>
+    <biz>
+        <!-- ===================== 监听与运行参数 ===================== -->
+
+        <!-- biz 服务 TCP 监听端口（默认 9003）。
+             必须与 bizd_conf.xml 中 <ep_biz><port> 保持一致，
+             否则 bizd 转发 BIZ_QUERY / BIZ_UPDATE 时会连接失败。 -->
+        <port>9003</port>
+
+        <!-- TCP listen 的 accept 队列长度（backlog，默认 64）。
+             瞬时连接突增时可适当调大，防止内核直接拒绝新连接。 -->
+        <backlog>64</backlog>
+
+        <!-- worker 线程数（默认 8）。
+             每条连接由线程池中一个 worker 阻塞处理请求/响应；
+             并发连接数增加时应同步调大该值。 -->
+        <nworkers>8</nworkers>
+
+        <!-- reactor 事件循环轮询超时（毫秒，默认 200）。
+             数值越小事件响应越及时，但空闲时 CPU 轮询开销略高。 -->
+        <poll_timeout_ms>200</poll_timeout_ms>
+
+        <!-- 单连接收发超时（秒，默认 10）。
+             防止异常/半开连接长期占用 worker 线程；超时后连接被关闭。 -->
+        <io_timeout_sec>10</io_timeout_sec>
+
+        <!-- ===================== 统计基线（桩数据） =====================
+             以下 5 项是 stats 接口返回给客户端状态栏/概览的数字。
+             当前为不连库的桩服务，真实部署时应由数据库/缓存提供并替换此处。
+             这些值会原样出现在 biz_type=stats 响应的 data 中，
+             可用与客户端本地 mock 不同的数值来验证"数字确实来自服务端"。 -->
+
+        <!-- 车辆总数（默认 34554）。同时作为在线率计算的分母：
+             在线率 = online * 100.0 / total（total 为 0 时按 0 处理）。 -->
+        <total>34554</total>
+
+        <!-- 在线车辆数（默认 10846）。 -->
+        <online>10846</online>
+
+        <!-- 离线车辆数（默认 23708）。 -->
+        <offline>23708</offline>
+
+        <!-- 排除车辆数（默认 0），例如已报废/停用不计入统计的车辆。 -->
+        <excluded>0</excluded>
+
+        <!-- 未处理报警数（默认 46343）。 -->
+        <alarm_unhandled>46343</alarm_unhandled>
+
+        <!-- ===================== 车辆/组织桩数据规模 =====================
+             对应 d_vehicleinfo 的确定性桩数据（按行号生成，同一 offset/limit
+             每次返回完全一致，保证客户端分页翻页不重复、不丢行）。 -->
+
+        <!-- 桩车辆总行数（默认 34554）。决定 vehicles 查询返回的 total
+             以及可翻页的最大范围。 -->
+        <vehicle_total>34554</vehicle_total>
+
+        <!-- 视为在线的车辆行数（默认 10846）。
+             桩数据把行号 idx < vehicle_online 的行标记为在线，
+             因此应满足 vehicle_online <= vehicle_total。 -->
+        <vehicle_online>10846</vehicle_online>
+
+        <!-- 单页最大条数上限（默认 100）。
+             客户端传入的 limit 超过该值会被截断为 page_limit_max；0 表示不限制。
+             注意：bizd 的 BODY TLV 上限为 60000 字节、biz 帧上限为 65536 字节，
+             一条车辆 JSON 约 480 字节，100 条约 48KB 已接近单帧上限；
+             盲目调大可能导致响应超限被 bizd 截断或报错，请谨慎调整。 -->
+        <page_limit_max>100</page_limit_max>
+
+        <!-- 是否校验请求 token（默认 1）。
+             1 = 校验 bizd 透传的 token 非空且非全零（生产必须保持开启）；
+             0 = 放行所有请求（仅用于 shell/biz_probe.py 等裸协议调试，切勿用于生产）。 -->
+        <require_token>1</require_token>
+
+        <!-- ===================== 通用 HTTP/HTTPS 服务调用 =====================
+             用于 biz_type=http 的通用服务调用通道：把客户端放在 params.biz_param
+             中的 method/path/body 转成一次 HTTP/HTTPS 请求发到后端网关，
+             可调用网关下的全部业务接口（字典、车辆、组织等）。
+             网关地址只能由服务端本配置指定，客户端不能传完整 URL，以此实现 SSRF 防护。 -->
+
+        <!-- 后端网关根地址（默认 http://127.0.0.1:8080，通常为本机 nginx/qboot 网关）。
+             格式必须带显式 scheme：http://host[:port] 或 https://host[:port]；
+             未写端口时 http 默认 80、https 默认 443。 -->
+        <http_gateway>http://127.0.0.1:8080</http_gateway>
+
+        <!-- 访问网关的连接/读写超时（秒，默认 5）。
+             超时后本次透传失败并返回错误信封，避免 worker 被无响应网关长期占用；
+             配置为 <=0 时内部按 5 秒处理。 -->
+        <http_timeout_sec>5</http_timeout_sec>
+
+        <!-- 允许透传的路径前缀白名单（默认 /api，覆盖网关下全部业务接口）。
+             多个前缀用英文逗号或分号分隔，例如 /api，或按模块收紧为 /api/vehicle,/api/org；
+             前缀匹配要求其后紧跟 '/'、'?' 或字符串结束（避免 /api2 绕过 /api）。
+             无论白名单如何配置，都会拒绝含控制字符、反斜杠或 ".." 点段的路径；
+             留空将拒绝所有 HTTP 透传请求。 -->
+        <http_allow_prefix>/api</http_allow_prefix>
+
+        <!-- HTTPS 是否校验证书链与主机名（默认 1）。
+             1 = 校验证书链和主机名（生产必须开启，默认信任系统 CA 路径）；
+             0 = 跳过校验（仅用于内网自签证书调试）；该开关不影响明文 http:// 请求。 -->
+        <http_tls_verify>1</http_tls_verify>
+
+        <!-- ===================== 日志 ===================== -->
+
+        <!-- 日志文件路径（默认留空 = 仅输出到控制台 stderr）。
+             生产可配置为 /var/log/gtkvms/biz.log（需保证目录存在且进程有写权限）；
+             若文件打开失败，日志库会自动回退为仅控制台输出。 -->
+        <log_file></log_file>
+
+        <!-- 日志级别：trace / debug / info / warn / error（默认 info）。
+             排查联调问题时可临时设为 debug，生产建议 info 或 warn。 -->
+        <log_level>info</log_level>
+
+        <!-- 是否同时输出日志到控制台 stderr（默认 1）。
+             1 = 输出；0 = 关闭控制台输出（后台守护运行时按需关闭）。 -->
+        <log_console>1</log_console>
+
+        <!-- 单个日志文件的轮转大小上限（字节，默认 10485760 = 10MB）。
+             日志文件超过该大小后自动轮转；配置为 0 表示不按大小轮转。 -->
+        <log_max_size>10485760</log_max_size>
+    </biz>
+</config>

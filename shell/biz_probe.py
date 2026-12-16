@@ -17,7 +17,7 @@ biz 微服务裸协议探针（q_service_biz，默认 9003）
     python3 biz_probe.py --type vehicles --param '{"keyword":"京A"}' --offset 0 --limit 2
 
 注意：服务端默认校验 token（非空且非全零），裸测时要么给 --token，
-      要么用 --no-token 启动服务（q_service_biz --no-token）。
+      要么在 biz_conf.xml 中临时将 <require_token> 设为 0 后重启 q_service_biz。
 """
 import argparse
 import json

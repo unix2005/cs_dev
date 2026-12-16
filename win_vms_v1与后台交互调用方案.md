@@ -257,7 +257,7 @@ ut/bin/qc_login_ut.exe --host <ip> --port 18099 --user qiaoshui --pass 123456 \
 bin/q_service_login  -p 9002 -u qiaoshui -k 123456 -S <32 hex salt>
 GTKVMS_BIZD_CONF=bizd_conf.xml  bin/q_service_bizd          # ep_biz=127.0.0.1:9003
 GTKVMS_NETD_CONF=netd_conf.xml  bin/q_service_netd          # 18099
-bin/q_service_biz -p 9003 --total 40000 --online 12345 --alarm 777   # M2 桩服务
+bin/q_service_biz -c biz_conf.xml                                # M2 桩服务（端口/统计基线等在 XML 配置）
 
 # 客户端
 ./bin/qc_login_ut --host 127.0.0.1 --port 18099 --user qiaoshui --pass 123456 --pub <netd_sm2.pub>
@@ -325,8 +325,8 @@ data 域字段一律是**库表列名的 camelCase**（`vehicle_id` → `vehicle
 **复现命令**
 
 ```bash
-# 服务端裸测（最快：不启 netd/bizd）
-bin/q_service_biz --no-token -p 9003 &
+# 服务端裸测（最快：不启 netd/bizd；将 biz_conf.xml 的 require_token 置 0 后启动）
+bin/q_service_biz -c biz_conf.xml &
 python3 shell/biz_probe.py --selftest
 python3 shell/biz_probe.py --type vehicles --param '{"org_id":"14","recursive":1}' --limit 3
 

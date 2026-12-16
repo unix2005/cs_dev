@@ -293,7 +293,7 @@ static char *handle_biz_query(struct biz_ctx *g, const cJSON *root, const char *
         cJSON *data;
         char  *rsp;
 
-        /* "dict" 是旧客户端的兼容别名，请求形状与通用 http 完全一致。 */
+        /* "dict" 仅为旧客户端兼容别名，统一走通用 http 服务调用通道。 */
         QLOG_INFO(g->log, "biz_query %s -> gateway %s (id=%s)",
                   type, g_bcfg.http_gateway, id ? id : "");
         data = biz_http_proxy_call(params, &err);

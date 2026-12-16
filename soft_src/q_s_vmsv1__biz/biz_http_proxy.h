@@ -25,7 +25,7 @@ extern "C" {
  *   - path 必须命中 g_bcfg.http_allow_prefix 中的某个前缀
  *   - 拒绝控制字符 / 反斜杠 / ".." 点段
  *   - 网关地址只来自服务端配置，客户端不能传 URL（防 SSRF）
- *   - HTTPS 时做证书链与主机名校验；BIZ_HTTP_TLS_VERIFY=0 可关闭（仅内网自签调试）
+ *   - HTTPS 时做证书链与主机名校验；biz_conf.xml 的 http_tls_verify=0 可关闭（仅内网自签调试）
  */
 cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg);
 

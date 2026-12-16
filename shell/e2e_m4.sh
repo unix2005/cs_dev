@@ -136,7 +136,7 @@ PIDS="$PIDS $!"
         -S "$SALT_HEX" -i "$ITER" >"$CONF_DIR/login.log" 2>&1 &
 PIDS="$PIDS $!"
 
-"$SOFT_HOME/bin/q_service_biz" -p 9003 >"$CONF_DIR/biz.log" 2>&1 &
+"$SOFT_HOME/bin/q_service_biz" -c "$CONF_DIR/biz_conf.xml" >"$CONF_DIR/biz.log" 2>&1 &
 PIDS="$PIDS $!"
 
 wait_port 9002 login

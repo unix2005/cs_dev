@@ -2,8 +2,8 @@
  * @file biz_http_proxy.c
  * @brief biz 服务通用网关适配器：bizd JSON -> HTTP/1.1 或 HTTPS -> 后端服务网关
  *
- * 与旧的 dict 专用透传相比：
- *   - 不再写死 /api/dict：路径前缀由 g_bcfg.http_allow_prefix 白名单控制；
+ * 通用服务调用通道：
+ *   - 路径前缀由 g_bcfg.http_allow_prefix 白名单控制（默认 /api，覆盖网关全部业务接口）；
  *   - 同时支持 http:// 与 https://（TLS 用 Tongsuo/libssl，证书链 + 主机名校验）；
  *   - 网关地址仍只来自服务端配置，客户端只能传相对路径（SSRF 防线）；
  *   - 后端响应原样透传；非 JSON 响应包成 {"code":<http status>,"msg":..,"data":null}。
@@ -39,8 +39,8 @@
 #define BIZ_SOCK_CLOSE  close
 #endif
 
-#define DICT_HTTP_MAX       (1024u * 1024u)
-#define DICT_TOKEN_MAX      256u
+#define BIZ_HTTP_BODY_MAX   (1024u * 1024u)
+#define BIZ_ALLOW_TOKEN_MAX 256u
 
 typedef struct
 {
@@ -143,10 +143,10 @@ static int safe_path(const char *path)
     return 1;
 }
 
-/* 前缀白名单：逗号/分号分隔，如 "/api/dict,/api/vehicle"。 */
+/* 前缀白名单：逗号/分号分隔，如 "/api" 或 "/api/vehicle,/api/org"。 */
 static int path_allowed(const char *path, const char *allowlist)
 {
-    char token[DICT_TOKEN_MAX];
+    char token[BIZ_ALLOW_TOKEN_MAX];
     const char *p = allowlist;
 
     if (!allowlist || !*allowlist) return 0;
@@ -270,7 +270,7 @@ static char *conn_recv_all(biz_http_conn_t *c, size_t *out_len)
         {
             size_t ncap = cap * 2u;
             char *nb;
-            if (ncap > DICT_HTTP_MAX) break;
+            if (ncap > BIZ_HTTP_BODY_MAX) break;
             nb = (char *)realloc(buf, ncap);
             if (!nb) break;
             buf = nb;
@@ -399,7 +399,7 @@ cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg)
         if (!safe_path(path)) { set_err(err_msg, "invalid path: %s", path); goto done; }
         if (!path_allowed(path, g_bcfg.http_allow_prefix))
         {
-            set_err(err_msg, "path not allowed by BIZ_HTTP_ALLOW_PREFIX: %s", path);
+            set_err(err_msg, "path not allowed by biz_conf http_allow_prefix: %s", path);
             goto done;
         }
         if (b && !cJSON_IsNull(b))
@@ -411,7 +411,7 @@ cJSON *biz_http_proxy_call(const cJSON *params, char **err_msg)
 
     if (parse_gateway(g_bcfg.http_gateway, hbuf, sizeof(hbuf), &port, &conn.use_tls) != 0)
     {
-        set_err(err_msg, "invalid BIZ_HTTP_GATEWAY: %s", g_bcfg.http_gateway);
+        set_err(err_msg, "invalid biz_conf http_gateway: %s", g_bcfg.http_gateway);
         goto done;
     }
     host = hbuf;

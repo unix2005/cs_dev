@@ -44,9 +44,12 @@ extern "C" {
 #include "q_log.h"
 #include "q_rand.h"
 #include "q_chan.h"           /* 仅取 Q_CHAN_CMD_* 指令码，避免重复定义 wire 契约 */
+#include <q_xcfg.h>           /* XML 配置加载（biz_config.c） */
 #include "include_ipc_proto.h" /* Q_IPC_R_* 结果码 / 业务参数 tag（与三端共用同一事实来源） */
 
 /* ===================== 默认配置 ===================== */
+#define BIZ_CONF_DEF        "/etc/gtkvms/biz_conf.xml"
+#define BIZ_CONF_ENV        "GTKVMS_BIZ_CONF"
 #define BIZ_PORT_DEF        9003    /* 对齐 bizd ep_biz（BIZ_QUERY / BIZ_UPDATE） */
 #define BIZ_BACKLOG_DEF     64
 #define BIZ_NWORKERS_DEF    8
@@ -57,7 +60,8 @@ extern "C" {
 #define BIZ_TOKEN_LEN       32      /* token 明文字节数；hex 后 64 字符 */
 
 /* 桩服务返回的统计基线（刻意与客户端 mock 一致，便于一眼分辨数据来源；
-   可用 --total/--online/--alarm 覆盖，用来证明"状态栏数字确实来自服务端"） */
+   可在 biz_conf.xml 的 total/online/alarm_unhandled 等节点覆盖，
+   用来证明"状态栏数字确实来自服务端"） */
 #define BIZ_TOTAL_DEF           34554u
 #define BIZ_ONLINE_DEF          10846u
 #define BIZ_OFFLINE_DEF         23708u
@@ -68,19 +72,21 @@ extern "C" {
 #define BIZ_TYPE_STATS      "stats"
 #define BIZ_TYPE_COMPANIES  "companies"
 #define BIZ_TYPE_VEHICLES   "vehicles"
-#define BIZ_TYPE_DICT       "dict"      /* 兼容旧客户端：等价 http + /api/dict */
-#define BIZ_TYPE_HTTP       "http"      /* 通用 HTTP/HTTPS 网关透传 */
+#define BIZ_TYPE_DICT       "dict"      /* 兼容旧客户端的别名：走通用 http 通道 */
+#define BIZ_TYPE_HTTP       "http"      /* 通用 HTTP/HTTPS 服务调用通道 */
 
-/* 通用网关默认配置。网关地址只由服务端持有，客户端只能传相对路径。 */
+/* 通用网关默认配置。网关地址只由服务端持有，客户端只能传相对路径。
+   路径前缀默认 /api，覆盖网关下全部业务接口（字典、车辆、组织等）；
+   如需收紧权限，可在 biz_conf.xml 的 http_allow_prefix 中按模块配置前缀。 */
 #define BIZ_HTTP_GATEWAY_DEF       "http://127.0.0.1:8080"
 #define BIZ_HTTP_TIMEOUT_DEF       5
-#define BIZ_HTTP_ALLOW_PREFIX_DEF  "/api/dict"
+#define BIZ_HTTP_ALLOW_PREFIX_DEF  "/api"
 
 /* ===================== M3：桩数据规模（不连库的替身） =====================
  * 真实部署时 d_org_info / d_vehicleinfo 由 DB 提供；此处用确定性算法按行号生成，
  * 保证同一 (offset,limit) 每次返回完全一致（分页翻页不会重复/丢行）。 */
-#define BIZ_VTOTAL_DEF      34554u  /* d_vehicleinfo 行数（桩；--vtotal 可覆盖） */
-#define BIZ_VONLINE_DEF     10846u  /* 在线数（桩；--vonline 可覆盖） */
+#define BIZ_VTOTAL_DEF      34554u  /* d_vehicleinfo 行数（桩；biz_conf.xml vehicle_total 可覆盖） */
+#define BIZ_VONLINE_DEF     10846u  /* 在线数（桩；biz_conf.xml vehicle_online 可覆盖） */
 #define BIZ_ID_MAX          40      /* 主键字符串容量：org_id CHAR(36) / vehicle_id CHAR(32) */
 #define BIZ_KW_MAX          64      /* 关键字（车牌/自编号）最大长度 */
 #define BIZ_IDS_MAX         256     /* 单次按主键精确过滤的车辆数上限（对应 VMS_QUERY_MAX_IDS） */
@@ -89,7 +95,7 @@ extern "C" {
                                        一条车辆 JSON 约 480B，100 条约 48KB 已接近单帧上限，
                                        再大会被 bizd 按 TLV 长度截断，客户端拿到残缺 JSON。 */
 
-/* ===================== 运行期配置 ===================== */
+/* ===================== 运行期配置（由 biz_conf.xml 载入） ===================== */
 typedef struct
 {
     int       port;
@@ -143,8 +149,9 @@ typedef struct
 extern biz_cfg_t       g_bcfg;    /* 定义于 main.c */
 extern struct biz_ctx  g_biz;     /* 定义于 main.c */
 
-/* ===================== 配置（main.c） ===================== */
+/* ===================== 配置（biz_config.c） ===================== */
 void biz_cfg_defaults(void);
+int  biz_load_config(const char *path);
 
 /* ===================== 工具（biz_util.c） ===================== */
 void     biz_put_be32(uint8_t *p, uint32_t v);
