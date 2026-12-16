@@ -40,6 +40,16 @@ void biz_cfg_defaults(void)
     g_bcfg.poll_ms         = BIZ_POLL_MS_DEF;
     g_bcfg.io_timeout_sec  = BIZ_IO_TIMEOUT_SEC;
     g_bcfg.require_token   = 1;
+    /* 统计基线（桩数据） */
+    g_bcfg.total           = BIZ_TOTAL_DEF;
+    g_bcfg.online          = BIZ_ONLINE_DEF;
+    g_bcfg.offline         = BIZ_OFFLINE_DEF;
+    g_bcfg.excluded        = BIZ_EXCLUDED_DEF;
+    g_bcfg.alarm_unhandled = BIZ_ALARM_UNHANDLED_DEF;
+    /* M3：车辆/组织桩数据规模与分页上限 */
+    g_bcfg.vehicle_total   = BIZ_VTOTAL_DEF;
+    g_bcfg.vehicle_online  = BIZ_VONLINE_DEF;
+    g_bcfg.page_limit_max  = BIZ_PAGE_LIMIT_MAX;
     /* 通用 HTTP/HTTPS 网关透传 */
     (void)snprintf(g_bcfg.http_gateway, sizeof(g_bcfg.http_gateway), "%s", BIZ_HTTP_GATEWAY_DEF);
     g_bcfg.http_timeout_sec = BIZ_HTTP_TIMEOUT_DEF;
@@ -71,6 +81,16 @@ int biz_load_config(const char *path)
     g_bcfg.io_timeout_sec = q_xcfg_get_int(xc, "config.biz.io_timeout_sec", g_bcfg.io_timeout_sec);
 
     g_bcfg.require_token = q_xcfg_get_bool(xc, "config.biz.require_token", true) ? 1 : 0;
+
+    /* ===== 统计基线 / 桩数据规模（可选，缺省沿用内置默认值） ===== */
+    g_bcfg.total           = cfg_u32(xc, "config.biz.total", g_bcfg.total);
+    g_bcfg.online          = cfg_u32(xc, "config.biz.online", g_bcfg.online);
+    g_bcfg.offline         = cfg_u32(xc, "config.biz.offline", g_bcfg.offline);
+    g_bcfg.excluded        = cfg_u32(xc, "config.biz.excluded", g_bcfg.excluded);
+    g_bcfg.alarm_unhandled = cfg_u32(xc, "config.biz.alarm_unhandled", g_bcfg.alarm_unhandled);
+    g_bcfg.vehicle_total   = cfg_u32(xc, "config.biz.vehicle_total", g_bcfg.vehicle_total);
+    g_bcfg.vehicle_online  = cfg_u32(xc, "config.biz.vehicle_online", g_bcfg.vehicle_online);
+    g_bcfg.page_limit_max  = cfg_u32(xc, "config.biz.page_limit_max", g_bcfg.page_limit_max);
 
     /* ===== 通用 HTTP/HTTPS 网关透传 ===== */
     v = q_xcfg_get_string(xc, "config.biz.http_gateway", g_bcfg.http_gateway);

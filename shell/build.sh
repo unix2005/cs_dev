@@ -28,6 +28,7 @@ mkdir -p "$LIB" "$INCLUDE"
 # 分层编译顺序（同层内顺序无关，下层必须先于上层；新增模块须在此登记）
 MODULES=(
   # l_1 基础层（零项目内依赖）
+  l_1/q_common
   l_1/q_log
   l_1/q_mem
   l_1/q_ds
