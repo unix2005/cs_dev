@@ -1,5 +1,5 @@
 # ==============================================
-#  soft_src/q_s_vmsv1__push  ——  实时推送微服务（pushd，netd_B 下游 ep_push，UDS）后台服务（BUILD=bin）
+#  soft_src/q_s_vmsv1_push  ——  实时推送微服务（pushd，netd_B 下游 ep_push，UDS）后台服务（BUILD=bin）
 #  首行必须引入公共配置；目录结构见 AI_SKILL_RULE §3.1
 #  职责：M5 推送栈的下游微服务，与 q_s_vmsv1__biz 平级。每 UDS 连接 = 一条推送客户端
 #        长连接会话：BEGIN 登记（token 校验 + 用户名→组织）/ SUB_DELTA 增量订阅集合 /
@@ -15,7 +15,7 @@
 # ==============================================
 
 BUILD   = bin
-TARGET  = q_service_push
+TARGET  = q_vmsv1_push
 OBJS    = main.o push_util.o push_handler.o push_stub.o push_sim.o push_srv.o
 
 # —— 分层依赖：本项目库静态链接(.a)，运行期不依赖 libq*.so ——

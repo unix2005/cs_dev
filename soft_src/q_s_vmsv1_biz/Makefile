@@ -1,5 +1,5 @@
 # ==============================================
-#  soft_src/q_s_vmsv1__biz  ——  业务微服务（bizd 下游 ep_biz=9003，TCP + JSON）后台服务（BUILD=bin）
+#  soft_src/q_s_vmsv1_biz  ——  业务微服务（bizd 下游 ep_biz=9003，TCP + JSON）后台服务（BUILD=bin）
 #  首行必须引入公共配置；目录结构见 AI_SKILL_RULE §3.1
 #  职责：接收 bizd 转发的 JSON 信封，按 params.biz_type 返回业务数据。
 #        M2 打通 BIZ_QUERY(0x0020) + stats；M3 补齐 companies / vehicles（桩数据不连库）。
@@ -13,7 +13,7 @@
 # ==============================================
 
 BUILD   = bin
-TARGET  = q_service_biz
+TARGET  = q_vmsv1_biz
 OBJS    = main.o biz_config.o biz_util.o biz_handler.o biz_stub.o biz_srv.o biz_http_proxy.o
 
 # —— 分层依赖：本项目库静态链接(.a)，运行期不依赖 libq*.so ——

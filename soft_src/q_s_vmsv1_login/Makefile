@@ -1,5 +1,5 @@
 # ==============================================
-#  soft_src/q_s_vmsv1__login  ——  登录微服务（bizd 下游，TCP + JSON）后台服务（BUILD=bin）
+#  soft_src/q_s_vmsv1_login  ——  登录微服务（bizd 下游，TCP + JSON）后台服务（BUILD=bin）
 #  首行必须引入公共配置；目录结构见 AI_SKILL_RULE §3.1
 #  职责：接收 bizd 转发的 JSON 信封，完成登录鉴权并签发 Token，回写 JSON 响应。
 #        用于打通 客户端 -> netd -> bizd -> login 全链路测试。
@@ -9,7 +9,7 @@
 # ==============================================
 
 BUILD   = bin
-TARGET  = q_service_login
+TARGET  = q_vmsv1_login
 OBJS    = main.o login_util.o login_handler.o login_srv.o
 
 # —— 分层依赖：本项目库静态链接(.a)，运行期不依赖 libq*.so ——
