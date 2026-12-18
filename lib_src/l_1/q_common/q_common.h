@@ -2,8 +2,8 @@
  * @file q_common.h
  * @brief l_1 基础层 守护进程公共件库（libqcommon）对外头文件
  * @layer  lib_src/l_1/q_common  ->  产出 libqcommon
- * @note   职责：信号安装 / 停止标志 / 降权沙箱（chroot + setuid）/
- *         独立晚期 seccomp 沙箱（daemon_seccomp_apply，见下方）。
+ * @note   职责：信号安装 / 停止标志 / 进程后台化（daemon_background）/
+ *         降权沙箱（chroot + setuid）/ 独立晚期 seccomp 沙箱（daemon_seccomp_apply）。
  *         被 soft_src 下各后台服务（netd / bizd / knockd）共享。
  *         当前仅依赖 libc；seccomp 由本库链接 $(LIB_SECCOMP)（libseccomp），
  *         最终可执行程序务必在其 LIBS 中保留 -lseccomp。
@@ -26,6 +26,11 @@ int daemon_install_signal_handlers(void);
 
 /* 查询是否应停止（信号已触发，供主循环轮询）。 */
 int daemon_should_stop(void);
+
+/* 进程后台化（POSIX double-fork + setsid + 关闭继承 fd + stdio 接 /dev/null）。
+ * 在 main() 早期调用，成功后父进程已退出，仅后台子进程继续执行；失败返回 -1。
+ * Windows 无 fork/setsid，直接返回 -1（应改用系统服务方式启动）。 */
+int daemon_background(void);
 
 /* 按 cfg 降权：chroot（可选）+ setuid（可选）。
  * 任一步骤失败返回 -1（严重错误，调用方应退出）；全部跳过/成功返回 0。

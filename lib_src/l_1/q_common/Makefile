@@ -9,6 +9,7 @@
 TARGET    = libqcommon.a
 TARGET_SO = libqcommon.so
 OBJS   = api/q_common_signal.o \
+         api/q_common_daemon.o \
          api/q_common_harden.o \
          api/q_common_seccomp.o
 

@@ -357,6 +357,9 @@ int main(int argc, char *argv[])
             return 0;
         }
     }
+    if (daemon_background() != 0)
+        return 1;
+    
     if (!conf_path)
         conf_path = getenv("GTKVMS_KNOCKD_CONF");
     if (!conf_path)
